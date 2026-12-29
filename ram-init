@@ -1,0 +1,55 @@
+#!/bin/sh
+# The RAM test never mounts a block device.
+set -eu
+b=/bin/busybox
+$b mount -t devtmpfs devtmpfs /dev
+$b mount -t proc proc /proc
+$b mount -t sysfs sysfs /sys
+
+arch=$($b uname -m)
+model=$($b tr -d '\000' </proc/device-tree/model)
+test_id=$($b cat /etc/x08-probe-id)
+boot_id=$($b cat /proc/sys/kernel/random/boot_id)
+release=$($b cat /etc/alpine-release)
+receipt="X08C_RAM_$test_id arch=$arch alpine=$release model=$model boot_id=$boot_id"
+echo "$receipt"
+echo "<3>$receipt" >/dev/kmsg
+if [ -c /dev/pmsg0 ]; then echo "$receipt" >/dev/pmsg0; fi
+
+case "$model" in
+	linux,dummy-virt) $b poweroff -f ;;
+	"Redmi X08C"|"MT8167S") ;;
+	*) $b reboot -f ;;
+esac
+
+# fbcon also works without the legacy fbdev userspace interface.
+if [ -c /dev/tty1 ]; then
+	printf '\033[2J\033[H\033[1mX08C LINUX %s\n%s\033[0m\n' "$arch" "$test_id" >/dev/tty1 || :
+fi
+
+report_over_usb() (
+	$b mount -t configfs configfs /sys/kernel/config || exit 1
+	$b mkdir /sys/kernel/config/usb_gadget/x08c || exit 1
+	cd /sys/kernel/config/usb_gadget/x08c || exit 1
+	echo 0x1d6b >idVendor || exit 1
+	echo 0x0104 >idProduct || exit 1
+	$b mkdir -p strings/0x409 configs/c.1 functions/acm.boot || exit 1
+	echo "X08C Linux $arch $test_id" >strings/0x409/product || exit 1
+	echo "$boot_id" >strings/0x409/serialnumber || exit 1
+	$b ln -s "$PWD/functions/acm.boot" configs/c.1/acm.boot || exit 1
+	for attempt in 1 2 3 4 5; do
+		for udc in /sys/class/udc/*; do
+			[ -e "$udc" ] || continue
+			echo "${udc##*/}" >UDC || exit 1
+			exit 0
+		done
+		$b sleep 1
+	done
+	exit 1
+)
+
+if ! report_over_usb; then
+	echo '<3>X08C RAM diagnostic USB unavailable' >/dev/kmsg
+fi
+$b sleep 25
+$b reboot -f

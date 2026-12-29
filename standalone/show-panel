@@ -1,0 +1,3 @@
+#!/bin/busybox sh
+/bin/busybox gzip -dc /x08/panel.gz | /x08/panel >/dev/kmsg 2>&1
+echo "<5>X08C panel result=$?" >/dev/kmsg

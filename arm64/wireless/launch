@@ -1,0 +1,36 @@
+#!/bin/busybox sh
+# BusyBox init runs this once in parallel with the local desktop.
+set -eu
+umask 077
+cd /x08/wlan
+test -c /dev/wmtdetect && test -s /lib/firmware/mediatek/x08c-wifi.bin || exit 1
+mkdir /run/x08-radio || exit 1
+exec </dev/null >/run/x08-radio/boot.log 2>&1
+
+# cfg80211 issues its request before the persistent root has been mounted.
+# Only service the packaged database and signature. The kernel checks the signature.
+for name in regulatory.db regulatory.db.p7s; do
+    req=/sys/class/firmware/$name
+    i=0
+    while [ ! -e "$req/loading" ] && [ "$i" -lt 10 ]; do
+        sleep 0.05
+        i=$((i+1))
+    done
+    if [ -e "$req/loading" ] && [ -s "/lib/firmware/$name" ]; then
+        (echo 1 > "$req/loading" && cat "/lib/firmware/$name" > "$req/data" && echo 0 > "$req/loading") || echo "regdb request ended"
+    fi
+done
+python3 -IB /x08/wlan/wmt.py --serve >/run/x08-radio/wmt.log 2>&1 &
+wm=$!
+i=0
+until grep -q 'BTIF ready' /run/x08-radio/wmt.log; do
+    kill -0 "$wm"
+    i=$((i+1))
+    test "$i" -lt 100
+    sleep 0.1
+done
+printf 1 > /dev/wmtWifi || test -d /sys/class/net/wlan0
+test -d /sys/class/net/wlan0
+echo 'wlan0 ready'
+python3 -IB /x08/apps/wifi_local.py --start
+echo 'supplicant ready'

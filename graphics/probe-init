@@ -1,0 +1,120 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+b=/bin/busybox
+$b mount -t devtmpfs devtmpfs /dev
+$b mount -t proc proc /proc
+$b mount -t sysfs sysfs /sys
+$b --install -s /bin
+tag=$(cat /etc/x08-probe-id)
+log() { echo "<3>X08C64 $*" >/dev/kmsg; }
+log "$tag arch=$(uname -m) alpine=$(cat /etc/alpine-release) boot=$(cat /proc/sys/kernel/random/boot_id)"
+case "$(tr -d '\000' </proc/device-tree/model)" in
+ linux,dummy-virt) echo "X08C64 $tag arch=$(uname -m)"; poweroff -f ;;
+ 'Redmi X08C') ;;
+ *) reboot -f ;;
+esac
+# Bound the entire board path, even if binding UDC or writing ACM stalls.
+(sleep 40; reboot -f) &
+mount -t debugfs debugfs /sys/kernel/debug
+clock_state() {
+ for clk in slow_mfg_sel axi_mfg_in_sel mfg_mm_sel csw_mux_mfg_sel vdec_mm_sel; do
+  dir=/sys/kernel/debug/clk/$clk
+  if [ ! -r "$dir/clk_parent" ]; then
+   echo "$clk unavailable"
+   continue
+  fi
+  parent=$(cat "$dir/clk_parent")
+  case "$clk/$parent" in
+   slow_mfg_sel/univpll_d12|axi_mfg_in_sel/mmpll380m|mfg_mm_sel/csw_mux_mfg_sel|csw_mux_mfg_sel/mmpll380m|vdec_mm_sel/univpll_d4) state=matches ;;
+   *) state=unexpected ;;
+  esac
+  echo "$clk parent=$parent rate=$(cat "$dir/clk_rate") enabled=$(cat "$dir/clk_enable_count") $state"
+ done
+}
+snapshot() {
+ clock_state
+ for n in /sys/class/drm/renderD* /sys/class/video4linux/video* /sys/bus/platform/devices/*clark* /sys/bus/platform/devices/*vcu* /sys/bus/platform/devices/*codec@16000000* /sys/bus/platform/devices/16000000.codec*; do
+  [ -e "$n" ] || continue
+  p=$n
+  [ ! -e "$n/device" ] || p=$n/device
+  echo "${n##*/} driver=$(readlink "$p/driver")"
+ done
+}
+fail() {
+ log "failure $*"
+ snapshot | while read -r line; do log "$line"; done
+ if [ -f /sys/kernel/debug/devices_deferred ]; then
+  while read -r line; do log "deferred $line"; done </sys/kernel/debug/devices_deferred
+ fi
+ sync; sleep 6; reboot -f
+ exit 1
+}
+usb() (
+ set -e
+ mount -t configfs configfs /sys/kernel/config
+ g=/sys/kernel/config/usb_gadget/x08c
+ mkdir "$g"
+ cd "$g"
+ echo 0x1d6b >idVendor
+ echo 0x0104 >idProduct
+ mkdir -p strings/0x409 configs/c.1/strings/0x409 functions/acm.gs0
+ echo X08C >strings/0x409/manufacturer
+ echo "X08C Alpine aarch64 $tag" >strings/0x409/product
+ echo "$tag" >strings/0x409/serialnumber
+ echo "Alpine Linux console" >configs/c.1/strings/0x409/configuration
+ ln -s "$g/functions/acm.gs0" configs/c.1/acm.gs0
+ for attempt in $(seq 1 10); do
+  for u in /sys/class/udc/*; do
+   [ -e "$u" ] || continue
+   if echo "${u##*/}" >UDC; then exit 0; fi
+  done
+  sleep 1
+ done
+ exit 1
+)
+usb || fail no-usb
+# No shell on USB, no storage mounts. A missing host cannot hold the boot.
+sleep 6
+snapshot >/snapshot
+while read -r line; do log "$line"; done </snapshot
+{
+ echo 'BEGIN MT8167 STATUS'
+ uname -rm
+ echo "probe=$tag"
+ echo 'clock parents and binding'
+ cat /snapshot
+ echo devices
+ ls /dev/vpu* /dev/vcu* /dev/video* /dev/fb* /dev/mmcblk* /dev/dri/* /dev/pvr*
+ for node in /sys/class/video4linux/*/name; do [ ! -e "$node" ] || cat "$node"; done
+ for n in /sys/class/drm/card[0-9] /sys/class/drm/renderD*; do
+   [ -e "$n" ] || continue
+   echo "${n##*/} driver=$(readlink "$n/device/driver")"
+ done
+ echo 'platform / driver / iommu / runtime'
+ for n in /sys/bus/platform/devices/*; do
+   case "$n" in
+    *larb*|*smi*|*vcu*|*codec*|*16000*|*m4u*|*clark*|*13ffe*|*13000000*|*mfg*|*vdec*|*iommu*)
+      echo "${n##*/} $(readlink "$n/driver") $(readlink "$n/iommu_group") $(cat "$n/power/runtime_status" 2>/dev/null)" ;;
+   esac
+ done
+ echo 'deferred'
+ cat /sys/kernel/debug/devices_deferred
+ echo 'clocks'
+ grep -Ei 'clock +|mfg|vdec|vcodec|larb|smi' /sys/kernel/debug/clk/clk_summary | head -36
+ echo 'domains'
+ grep -Ei 'mfg|vdec|clark|16000|13000000' /sys/kernel/debug/pm_genpd/pm_genpd_summary
+ echo 'irq snapshot'
+ # SPI 184 and 185 usually appear as hardware INTIDs 216 and 217.
+ grep -Ei 'CPU0|vdec|vcodec|vcu|rogue|pvr|rgx|clark|mfg|iommu|m4u| (216|217) ' /proc/interrupts
+ echo 'pvr / drm'
+ dmesg | grep -Ei 'pvr|rogue|rgx|bvnc|drm|clark|mfg|13ffe|13000000|firmware' | tail -48
+ echo 'vdec / errors'
+ dmesg | grep -Ei 'iommu|smi|vdec|vcu|vcodec|vpu|v4l2|larb|16000|mt8167.*(clk|video)|probe failed|BUG:|WARNING:|pc :' |tail -48
+ echo 'END MT8167 STATUS'
+} >/report 2>&1
+for t in $(seq 1 24); do
+ [ -e /dev/ttyGS0 ] && cat /report >/dev/ttyGS0
+ sleep 1
+done
+reboot -f
+

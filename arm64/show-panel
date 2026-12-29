@@ -1,0 +1,6 @@
+#!/bin/busybox sh
+if [ -c /dev/fb0 ]; then
+  [ ! -w /sys/class/graphics/fbcon/cursor_blink ] || echo 0 >/sys/class/graphics/fbcon/cursor_blink
+  printf '\033[?25l\033[9;0]' >/dev/tty1
+  gzip -dc /x08/panel.gz >/dev/fb0
+fi

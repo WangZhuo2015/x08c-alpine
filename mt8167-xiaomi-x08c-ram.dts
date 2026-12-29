@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+#include "mt8167.dtsi"
+#include "mt6392.dtsi"
+#include "x08c-emmc.dtsi"
+#include "x08c-audio.dtsi"
+
+/ {
+	model = "Redmi X08C";
+	compatible = "xiaomi,x08c", "mediatek,mt8167";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:921600n8";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* Candidate LK scanout page in the board's reserved display memory. */
+		framebuffer@7e7c0000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0x7e7c0000 0 0x3e8000>;
+			width = <800>;
+			height = <1280>;
+			stride = <3200>;
+			format = "a8b8g8r8";
+			status = "okay";
+		};
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0x40000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ram-console@54400000 { reg = <0 0x54400000 0 0x10000>; };
+
+		ramoops@54410000 {
+			compatible = "ramoops";
+			reg = <0 0x54410000 0 0xe0000>;
+			record-size = <0x1000>;
+			console-size = <0x10000>;
+			/* Stock ramoops reserves this even with no ftrace records. */
+			ftrace-size = <0x1000>;
+			pmsg-size = <0x10000>;
+			max-reason = <4>;
+		};
+
+		minidump@544f0000 { reg = <0 0x544f0000 0 0x10000>; };
+
+		atf@54600000 {
+			reg = <0 0x54600000 0 0x30000>;
+			no-map;
+		};
+
+		display@7e7c0000 {
+			reg = <0 0x7e7c0000 0 0x01200000>;
+			no-map;
+		};
+
+		tee@7f9c0000 {
+			reg = <0 0x7f9c0000 0 0x00640000>;
+			no-map;
+		};
+
+		connectivity {
+			size = <0 0x200000>;
+			alignment = <0 0x200000>;
+			no-map;
+		};
+	};
+};
+
+&{/psci} {
+	compatible = "arm,psci-0.2";
+	method = "smc";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+/* The diagnostic gadget only reports boot identity over the existing USB cable. */
+&usb0 {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&usb_phy {
+	status = "okay";
+};

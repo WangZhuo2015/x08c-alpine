@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* MT8167 integrated DAC and MT6392. X08C PA_PDN uses GPIO14. */
+#include "mt8167-pinfunc.h"
+/ {
+ mt8167_audio_codec {
+  compatible = "mediatek,mt8167-codec";
+  clocks = <&topckgen CLK_TOP_AUDIO>;
+  clock-names = "bus";
+  mediatek,afe-regmap = <&afe>;
+  mediatek,apmixedsys-regmap = <&apmixedsys>;
+  mediatek,dmic-wire-mode = <1>;
+  mediatek,headphone-cap-sel = <1>;
+ };
+ sound {
+  compatible = "xiaomi,x08c-audio", "mediatek,mt8167s-es7243";
+  mediatek,platform = <&afe>;
+  pinctrl-names = "default", "extamp_on", "extamp_off";
+  pinctrl-0 = <&x08_amp_off>;
+  pinctrl-1 = <&x08_amp_on>;
+  pinctrl-2 = <&x08_amp_off>;
+ };
+};
+&mt6392_audio_codec { status = "okay"; };
+&pio {
+ x08_amp_off: x08-amp-off-pins {
+  pins { pinmux = <MT8167_PIN_14_EINT14__FUNC_GPIO14>; output-low; };
+ };
+ x08_amp_on: x08-amp-on-pins {
+  pins { pinmux = <MT8167_PIN_14_EINT14__FUNC_GPIO14>; output-high; };
+ };
+};

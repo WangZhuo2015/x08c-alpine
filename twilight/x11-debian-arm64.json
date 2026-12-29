@@ -1,0 +1,47 @@
+{
+ "libglx-mesa0": [
+  {
+   "Filename": "pool/main/m/mesa/libglx-mesa0_22.3.6-1+deb12u2_arm64.deb",
+   "SHA256": "59642b0dceb0932ba98dfc40de97c1592ac278fa21749c1283ad4b7332696f8c",
+   "Size": "146024",
+   "Version": "22.3.6-1+deb12u2"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libxcb-glx0": [
+  {
+   "Filename": "pool/main/libx/libxcb/libxcb-glx0_1.17.0-2+b1_arm64.deb",
+   "SHA256": "a0d96ab5faea8fa1f3e095d6236597622a6b763f061f8f9fa23b77733608fdbc",
+   "Size": "122608",
+   "Version": "1.17.0-2+b1"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libxcb-randr0": [
+  {
+   "Filename": "pool/main/libx/libxcb/libxcb-randr0_1.17.0-2+b1_arm64.deb",
+   "SHA256": "dbeb78d1d032959fe65548758ab12bfc6bb5919ec2984c3d871496b52aef929a",
+   "Size": "116736",
+   "Version": "1.17.0-2+b1"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libxxf86vm1": [
+  {
+   "Filename": "pool/main/libx/libxxf86vm/libxxf86vm1_1.1.4-1+b4_arm64.deb",
+   "SHA256": "9ed4bb25e311486207eeaa609decc3905aa9071c4c7f2a605829e3a79ec88b83",
+   "Size": "19176",
+   "Version": "1:1.1.4-1+b4"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "linux-libc-dev": [
+  {
+   "Filename": "pool/main/l/linux/linux-libc-dev_6.12.117-1_all.deb",
+   "SHA256": "8b4848725a2705e5b1612f2135c44300716690ba762368ab87df127e9a5ed416",
+   "Size": "3085840",
+   "Version": "6.12.117-1"
+  },
+  "https://deb.debian.org/debian/"
+ ]
+}

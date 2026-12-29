@@ -1,0 +1,119 @@
+{
+ "libatk1.0-0t64": [
+  {
+   "Filename": "pool/main/a/at-spi2-core/libatk1.0-0t64_2.56.2-1+deb13u2_arm64.deb",
+   "SHA256": "c35cd1a2bd7f6750e56a0755571b091a13fdb606354312088626ba639719c953",
+   "Size": "50368",
+   "Version": "2.56.2-1+deb13u2"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libc6": [
+  {
+   "Filename": "pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_arm64.deb",
+   "SHA256": "ebcfd639bfc151e63d4826ea573aebc2a1cda2e0558b544fe712ea0fbd58ac30",
+   "Size": "2480848",
+   "Version": "2.41-12+deb13u6"
+  },
+  "https://deb.debian.org/debian-security/"
+ ],
+ "libc6-dev": [
+  {
+   "Filename": "pool/updates/main/g/glibc/libc6-dev_2.41-12+deb13u6_arm64.deb",
+   "SHA256": "8d673c98e7eace49037a0133dbb17dd0387ce7d23bee6d9b717df0c4f0e04a77",
+   "Size": "1627404",
+   "Version": "2.41-12+deb13u6"
+  },
+  "https://deb.debian.org/debian-security/"
+ ],
+ "libcairo-gobject2": [
+  {
+   "Filename": "pool/main/c/cairo/libcairo-gobject2_1.18.4-1+b1_arm64.deb",
+   "SHA256": "470185fcc3aa8e3fea4e0108bc842ce9179918da44d4d0cf7d67598d3470fd1a",
+   "Size": "130204",
+   "Version": "1.18.4-1+b1"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libcairo2": [
+  {
+   "Filename": "pool/main/c/cairo/libcairo2_1.18.4-1+b1_arm64.deb",
+   "SHA256": "de0e190f4566b51942387fb84fe85f064d23da896b8e2080930d53879a11630d",
+   "Size": "483084",
+   "Version": "1.18.4-1+b1"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libgcc-s1": [
+  {
+   "Filename": "pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+   "SHA256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851",
+   "Size": "54104",
+   "Version": "14.2.0-19"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libgdk-pixbuf-2.0-0": [
+  {
+   "Filename": "pool/updates/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.42.12+dfsg-4+deb13u1_arm64.deb",
+   "SHA256": "2090d2ee768d27c3bfad89d34b6915453d3034fa778d4bf15f5144a3fb4a0c78",
+   "Size": "131480",
+   "Version": "2.42.12+dfsg-4+deb13u1"
+  },
+  "https://deb.debian.org/debian-security/"
+ ],
+ "libglib2.0-0t64": [
+  {
+   "Filename": "pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
+   "SHA256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481",
+   "Size": "1428508",
+   "Version": "2.84.4-3~deb13u5"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libgtk-3-0t64": [
+  {
+   "Filename": "pool/main/g/gtk+3.0/libgtk-3-0t64_3.24.49-3_arm64.deb",
+   "SHA256": "84f5dfbeadf9fc8c1e12f18a2010b1cce45481aba5c3db427d98d6601d95ec82",
+   "Size": "2564512",
+   "Version": "3.24.49-3"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libjavascriptcoregtk-4.1-0": [
+  {
+   "Filename": "pool/updates/main/w/webkit2gtk/libjavascriptcoregtk-4.1-0_2.54.5-1~deb13u1_arm64.deb",
+   "SHA256": "096dd45b9211040c012c25188f4ef4d1707b7e5e96f839f496cb4b8f17e922a7",
+   "Size": "6768880",
+   "Version": "2.54.5-1~deb13u1"
+  },
+  "https://deb.debian.org/debian-security/"
+ ],
+ "libpango-1.0-0": [
+  {
+   "Filename": "pool/main/p/pango1.0/libpango-1.0-0_1.56.3-1_arm64.deb",
+   "SHA256": "5c5c6061afdff84a76418c9c2cf8bd4f3b6174aa7bf39ddf58bfa7702a59d3f2",
+   "Size": "212956",
+   "Version": "1.56.3-1"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libsoup-3.0-0": [
+  {
+   "Filename": "pool/main/libs/libsoup3/libsoup-3.0-0_3.6.5-3_arm64.deb",
+   "SHA256": "f3f318cbef19328be0e8d09a054bb93b0f26cac8a337398168723756fe2462c0",
+   "Size": "264492",
+   "Version": "3.6.5-3"
+  },
+  "https://deb.debian.org/debian/"
+ ],
+ "libwebkit2gtk-4.1-0": [
+  {
+   "Filename": "pool/updates/main/w/webkit2gtk/libwebkit2gtk-4.1-0_2.54.5-1~deb13u1_arm64.deb",
+   "SHA256": "cd57dff377a4e48f673d0e68a30261a87a273e5518d177406272dd6fdee719ca",
+   "Size": "22939620",
+   "Version": "2.54.5-1~deb13u1"
+  },
+  "https://deb.debian.org/debian-security/"
+ ]
+}

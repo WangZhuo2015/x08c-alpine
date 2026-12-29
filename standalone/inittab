@@ -1,0 +1,5 @@
+::once:/x08/show-panel
+::respawn:/sbin/getty -t 90 115200 ttyGS0 vt100
+::ctrlaltdel:/sbin/reboot
+::shutdown:/bin/sync
+::shutdown:/bin/mount -o remount,ro /

@@ -1,0 +1,123 @@
+--- a/sound/soc/mediatek/mt8167/mt8167s-es7243.c
++++ b/sound/soc/mediatek/mt8167/mt8167s-es7243.c
+@@ -11,6 +11,7 @@
+ #include <linux/err.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/pinctrl/consumer.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/platform_device.h>
+@@ -825,8 +826,98 @@
+ 				return ret;
+ 			}
+ 		}
++	}
++
++	return 0;
++}
++
++/*
++ * X08C has one external PA on AU_LOL, enabled by a high PA_PDN.
++ * Only DAPM may select the on state.  Never pulse the PA at probe.
++ * The common MTK driver owns card drvdata; machine state lives in mach_priv.
++ */
++static struct mt8167_evb_priv *x08c_priv(struct snd_soc_card *card)
++{
++	struct mtk_soc_card_data *soc = snd_soc_card_get_drvdata(card);
++
++	return soc->mach_priv;
++}
++
++static int x08c_spk_event(struct snd_soc_dapm_widget *w,
++			  struct snd_kcontrol *kcontrol, int event)
++{
++	struct snd_soc_card *card = snd_soc_dapm_to_card(w->dapm);
++	struct mt8167_evb_priv *priv = x08c_priv(card);
++	bool on = event == SND_SOC_DAPM_POST_PMU;
++	int state = on ? PIN_STATE_EXTAMP_ON : PIN_STATE_EXTAMP_OFF;
++	int ret;
++
++	ret = pinctrl_select_state(priv->pinctrl, priv->pin_states[state]);
++	if (ret) {
++		dev_err(card->dev, "X08C PA state %d failed: %d\n", state, ret);
++		return ret;
++	}
++	WRITE_ONCE(priv->ext_spk_amp_en, on);
++	return 0;
++}
++
++static int x08c_spk_active(struct snd_kcontrol *kcontrol,
++			   struct snd_ctl_elem_value *ucontrol)
++{
++	struct mt8167_evb_priv *priv = x08c_priv(snd_kcontrol_chip(kcontrol));
++
++	ucontrol->value.integer.value[0] = READ_ONCE(priv->ext_spk_amp_en);
++	return 0;
++}
++
++static const struct snd_kcontrol_new x08c_controls[] = {
++	SOC_SINGLE_BOOL_EXT_ACC("X08C PA Active", 0, x08c_spk_active, NULL,
++				SNDRV_CTL_ELEM_ACCESS_READ | SNDRV_CTL_ELEM_ACCESS_VOLATILE),
++};
++
++static const struct snd_soc_dapm_widget x08c_widgets[] = {
++	SND_SOC_DAPM_SPK("X08C Speaker", x08c_spk_event),
++};
++
++static const struct snd_soc_dapm_route x08c_routes[] = {
++	{ "X08C Speaker", NULL, "AU_LOL" },
++	{ "AIF RX", NULL, "audio" },
++	{ "AIF RX", NULL, "aud_dac" },
++	{ "AIF TX", NULL, "audio" },
++	{ "AIF TX", NULL, "aud_adc" },
++};
++
++static int x08c_audio_probe(struct snd_soc_card *card)
++{
++	struct mt8167_evb_priv *priv = x08c_priv(card);
++	int i, ret;
++
++	priv->pinctrl = devm_pinctrl_get(card->dev);
++	if (IS_ERR(priv->pinctrl))
++		return PTR_ERR(priv->pinctrl);
++
++	for (i = PIN_STATE_EXTAMP_ON; i <= PIN_STATE_EXTAMP_OFF; i++) {
++		priv->pin_states[i] = pinctrl_lookup_state(priv->pinctrl,
++							  mt8167_evb_pin_str[i]);
++		if (IS_ERR(priv->pin_states[i]))
++			return PTR_ERR(priv->pin_states[i]);
+ 	}
+ 
++	ret = pinctrl_select_state(priv->pinctrl, priv->pin_states[PIN_STATE_EXTAMP_OFF]);
++	if (ret)
++		return ret;
++
++	/* No discrete ES7243 ADC, TDM supplies or MT6392 speaker on this path. */
++	card->suspend_post = NULL;
++	card->resume_pre = NULL;
++	card->aux_dev = NULL;
++	card->num_aux_devs = 0;
++	card->controls = x08c_controls;
++	card->num_controls = ARRAY_SIZE(x08c_controls);
++	card->dapm_widgets = x08c_widgets;
++	card->num_dapm_widgets = ARRAY_SIZE(x08c_widgets);
++	card->dapm_routes = x08c_routes;
++	card->num_dapm_routes = ARRAY_SIZE(x08c_routes);
+ 	return 0;
+ }
+ 
+@@ -852,6 +943,13 @@
+ 
+ 	snd_soc_card_set_drvdata(card, soc_card_data);
+ 
++	if (of_device_is_compatible(dev->of_node, "xiaomi,x08c-audio")) {
++		ret = x08c_audio_probe(card);
++		if (ret)
++			goto err;
++		return 0;
++	}
++
+ 	ret = mt8167_evb_regulator_probe(card);
+ 	if (ret)
+ 		dev_err(dev, "%s mt8167_evb_regulator_probe fail\n", __func__);

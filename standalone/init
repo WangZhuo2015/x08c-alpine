@@ -1,0 +1,83 @@
+#!/bin/busybox sh
+# X08C standalone Alpine PID 1 on the system_a ext4 volume.
+[ "$$" = 1 ] || exit 2
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+b=/bin/busybox
+umask 022
+$b mount -t proc proc /proc
+$b mount -t sysfs sysfs /sys
+$b mount -t tmpfs -o mode=755,size=12m tmpfs /dev
+$b mknod /dev/null c 1 3
+$b mknod /dev/console c 5 1
+$b mknod /dev/kmsg c 1 11
+$b mknod /dev/tty c 5 0
+$b mknod /dev/zero c 1 5
+$b mknod /dev/random c 1 8
+$b mknod /dev/urandom c 1 9
+exec </dev/null >/dev/kmsg 2>&1
+$b ln -s /proc/self/fd/0 /dev/stdin
+$b ln -s /proc/self/fd/1 /dev/stdout
+$b ln -s /proc/self/fd/2 /dev/stderr
+tag=$($b cat /x08/id)
+say() { echo "<4>X08C_ALPINE_$tag $*"; }
+say "pid=$$ arch=$($b uname -m) release=$($b cat /etc/alpine-release)"
+$b mount -t tmpfs -o mode=755,size=16m tmpfs /run
+$b mount -t tmpfs -o mode=1777,size=32m tmpfs /tmp
+$b mkdir -p /dev/pts /dev/shm /dev/input /dev/snd /dev/graphics /dev/block /run/config /run/lock
+$b mount -t devpts devpts /dev/pts
+$b mknod /dev/ptmx c 5 2
+$b chmod 666 /dev/null /dev/tty /dev/zero /dev/urandom /dev/random /dev/ptmx
+$b chmod 600 /dev/kmsg /dev/console
+$b hostname x08c
+if [ -w /sys/power/wake_lock ]; then echo x08c-linux >/sys/power/wake_lock; fi
+node() {
+ [ -r "$1/dev" ] || return 1
+ read -r id < "$1/dev"
+ [ -e "$2" ] || (umask 077; $b mknod "$2" "${3:-c}" "${id%:*}" "${id#*:}")
+}
+for d in /sys/class/input/event*; do node "$d" "/dev/input/${d##*/}"; done
+for d in /sys/class/sound/*; do node "$d" "/dev/snd/${d##*/}"; done
+for d in /sys/class/block/mmcblk0p*; do node "$d" "/dev/block/${d##*/}" b; done
+node /sys/class/graphics/fb0 /dev/graphics/fb0
+if [ -w /sys/class/leds/lcd-backlight/brightness ]; then
+ echo 90 >/sys/class/leds/lcd-backlight/brightness
+fi
+$b ln -s graphics/fb0 /dev/fb0
+say "root=$($b awk '$2=="/"{print $1,$3,$4}' /proc/mounts)"
+
+usb() (
+ set -e
+ $b mount -t configfs configfs /run/config
+ g=/run/config/usb_gadget/x08c
+ $b mkdir "$g"
+ cd "$g"
+ echo 0x1d6b >idVendor
+ echo 0x0104 >idProduct
+ $b mkdir -p strings/0x409 configs/c.1/strings/0x409 functions/acm.gs0
+ echo X08C >strings/0x409/manufacturer
+ echo "X08C Alpine $($b uname -m) $tag" >strings/0x409/product
+ echo "$tag" >strings/0x409/serialnumber
+ echo "Alpine Linux console" >configs/c.1/strings/0x409/configuration
+ $b ln -s "$g/functions/acm.gs0" configs/c.1/acm.gs0
+ for u in /sys/class/udc/*; do
+  [ -e "$u" ] || continue
+  echo "${u##*/}" >UDC && exit 0
+ done
+ exit 1
+)
+usb && say usb-ready
+$b sleep 2
+node /sys/class/tty/ttyGS0 /dev/ttyGS0
+if [ ! -c /dev/ttyGS0 ]; then
+ say console-missing
+fi
+$b ln -s /proc/self/fd /dev/fd
+$b ln -s /dev/block/mmcblk0p20 /dev/root
+$b ln -s /dev/block/mmcblk0p20 /dev/mmcblk0p20
+$b mount -t ext4 -o remount,rw,noatime /dev/block/mmcblk0p20 /
+$b mount -o bind /x08/inittab /etc/inittab || exec /x08/panel bootloader
+$b mkdir -p /run/user /run/lock
+$b touch /run/utmp
+$b ip link set lo up
+say "standalone-ready root=$($b awk '$2=="/"{print $1,$3,$4}' /proc/mounts)"
+exec /sbin/init

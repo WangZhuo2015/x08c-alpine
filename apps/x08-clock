@@ -1,0 +1,13 @@
+#!/bin/busybox sh
+# Alpine udhcpc post-bound and post-renew. Never hold up DHCP on DNS.
+[ "${interface:-}" = wlan0 ] || exit 0
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 077
+(
+    flock -n 9 || exit 0
+    pidof ntpd >/dev/null && exit 0
+    # Fixed peers only. Discard DHCP environment and run in client mode.
+    exec env -i PATH="$PATH" /usr/sbin/ntpd -n \
+        -p ntp.ntsc.ac.cn -p ntp.aliyun.com -p time.cloudflare.com
+) 9>/run/x08-clock.lock </dev/null >/dev/null 2>&1 &
+exit 0

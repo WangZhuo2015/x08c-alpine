@@ -1,0 +1,7 @@
+::respawn:/sbin/getty -t 90 115200 ttyGS0 vt100
+::respawn:/x08/apps/x08 clock
+::once:/x08/wlan/launch
+::ctrlaltdel:/sbin/reboot
+::shutdown:/x08/saveclock
+::shutdown:/bin/sync
+::shutdown:/bin/mount -o remount,ro /

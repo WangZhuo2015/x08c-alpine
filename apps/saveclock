@@ -1,0 +1,5 @@
+#!/bin/busybox sh
+ts=$(date +%s)
+if [ "$ts" -ge 1735689600 ]; then
+ echo "$ts" > /x08/lastclock.new && mv /x08/lastclock.new /x08/lastclock
+fi

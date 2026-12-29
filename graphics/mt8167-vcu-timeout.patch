@@ -1,0 +1,170 @@
+--- a/drivers/media/platform/mtk-vpu/mtk_vcu.c
++++ b/drivers/media/platform/mtk-vpu/mtk_vcu.c
+@@ -334,6 +334,9 @@
+ 	struct device *dev;
+ 	struct mutex vcu_mutex[2]; /* for protecting vcu data structure */
+ 	struct mutex vcu_share;
++	/* Do not dispatch a late response into a released decoder instance. */
++	struct mutex response_lock[2];
++	bool failed[2];
+ 	struct file *file;
+ 	struct iommu_domain *io_domain;
+ 	struct map_hw_reg map_base[VCU_MAP_HW_REG_NUM];
+@@ -414,50 +417,41 @@
+ 	i = ipi_id_to_inst_id(vcu->vcuid, id);
+ 
+ 	mutex_lock(&vcu->vcu_mutex[i]);
+-	vcu->ipi_id_ack[id] = false;
++	if (vcu->failed[i]) {
++		mutex_unlock(&vcu->vcu_mutex[i]);
++		return -EIO;
++	}
++	WRITE_ONCE(vcu->ipi_id_ack[id], false);
+ 	/* send the command to VCU */
+ 	memcpy((void *)vcu->user_obj[i].share_buf, buf, len);
+ 	vcu->user_obj[i].len = len;
+ 	vcu->user_obj[i].id = (int)ipi_vpu_to_vcu(id);
+ 
+-	atomic_set(&vcu->ipi_got[i], 1);
+ 	atomic_set(&vcu->ipi_done[i], 0);
++	atomic_set_release(&vcu->ipi_got[i], 1);
+ 	wake_up(&vcu->get_wq[i]);
+-	/* Waiting ipi_done, success means the daemon receiver thread
+-	 * dispatchs ipi msg done and returns to kernel for get next
+-	 * ipi msg.
+-	 * The dispatched ipi msg is being processed by app service.
+-	 * Usually, it takes dozens of microseconds in average.
++
++	/* Either the ACK or the receiver's next GET can arrive first.
++	 * Bound both by one deadline and keep this channel serialized.
+ 	 */
+-	while (atomic_read(&vcu->ipi_done[i]) == 0)
+-		cond_resched();
+-
+-	ret = 0;
++	timeout = msecs_to_jiffies(IPI_TIMEOUT_MS);
++	ret = wait_event_timeout(vcu->ack_wq[i],
++		atomic_read(&vcu->ipi_done[i]) &&
++		READ_ONCE(vcu->ipi_id_ack[id]), timeout);
++	if (!ret) {
++		/* No transaction numbers in this ABI. Retire the channel until
++		 * reboot, waiting for any in-flight callback before teardown.
++		 */
++		mutex_lock(&vcu->response_lock[i]);
++		vcu->failed[i] = true;
++		atomic_set(&vcu->ipi_got[i], 0);
++		dev_err(vcu->dev, "VCU timeout id=%d channel=%d dispatch=%d ack=%d\n",
++			id, i, atomic_read(&vcu->ipi_done[i]),
++			READ_ONCE(vcu->ipi_id_ack[id]));
++		mutex_unlock(&vcu->response_lock[i]);
++	}
+ 	mutex_unlock(&vcu->vcu_mutex[i]);
+-
+-	if (ret != 0) {
+-		dev_err(vcu->dev, "[VCU] failed to send ipi message (ret=%d)\n", ret);
+-		goto end;
+-	}
+-
+-	/* wait for VCU's ACK */
+-	timeout = msecs_to_jiffies(IPI_TIMEOUT_MS);
+-	ret = wait_event_timeout(vcu->ack_wq[i], vcu->ipi_id_ack[id], timeout);
+-	vcu->ipi_id_ack[id] = false;
+-	if (ret == 0) {
+-		dev_err(vcu->dev, "vcu ipi %d ack time out !", id);
+-		ret = -EIO;
+-		goto end;
+-	} else if (-ERESTARTSYS == ret) {
+-		dev_err(vcu->dev, "vcu ipi %d ack wait interrupted by a signal",
+-		       id);
+-		ret = -ERESTARTSYS;
+-		goto end;
+-	} else
+-		ret = 0;
+-
+-end:
+-	return ret;
++	return ret ? 0 : -ETIMEDOUT;
+ }
+ 
+ static int vcu_ipi_get(struct mtk_vcu *vcu, unsigned long arg)
+@@ -469,6 +463,8 @@
+ 	user_data_addr = (unsigned char *)arg;
+ 	ret = (long)copy_from_user(&share_buff_data, user_data_addr,
+ 		(unsigned long)sizeof(struct share_obj));
++	if (ret)
++		return -EFAULT;
+ 	i = ipi_id_to_inst_id(vcu->vcuid,
+ 			      ipi_vcu_to_vpu(share_buff_data.id));
+ 
+@@ -477,9 +473,10 @@
+ 	 * Different threads use differnet variables, e.g. ipi_done.
+ 	 */
+ 	atomic_set(&vcu->ipi_done[i], 1);
++	wake_up(&vcu->ack_wq[i]);
+ 
+ 	ret = wait_event_freezable(vcu->get_wq[i],
+-				    atomic_read(&vcu->ipi_got[i]));
++				    atomic_read_acquire(&vcu->ipi_got[i]));
+ 	if (ret != 0) {
+ 		pr_info("[VCU][%d][%d] wait event return %d @%s\n",
+ 			vcu->vcuid, i, ret, __func__);
+@@ -572,7 +569,15 @@
+ 	int ret = -1;
+ 	int i = 0;
+ 
++	if (rcv_obj->id < 0 || rcv_obj->id >= IPI_MAX ||
++	    rcv_obj->len > sizeof(rcv_obj->share_buf))
++		return -EINVAL;
+ 	i = ipi_id_to_inst_id(vcu->vcuid, rcv_obj->id);
++	mutex_lock(&vcu->response_lock[i]);
++	if (vcu->failed[i]) {
++		mutex_unlock(&vcu->response_lock[i]);
++		return -EIO;
++	}
+ 
+ 	if (rcv_obj->id < (int)IPI_MAX &&
+ 		ipi_desc[rcv_obj->id].handler != NULL) {
+@@ -580,7 +585,7 @@
+ 							rcv_obj->len,
+ 							ipi_desc[rcv_obj->id].priv);
+ 		if (rcv_obj->id > (int)IPI_VPU_INIT && non_ack == 0) {
+-			vcu->ipi_id_ack[rcv_obj->id] = true;
++			WRITE_ONCE(vcu->ipi_id_ack[rcv_obj->id], true);
+ 			wake_up(&vcu->ack_wq[i]);
+ 		}
+ 		ret = 0;
+@@ -588,6 +593,7 @@
+ 		dev_err(vcu->dev, "[VCU] No such ipi id = %d\n", rcv_obj->id);
+ 	}
+ 
++	mutex_unlock(&vcu->response_lock[i]);
+ 	return ret;
+ }
+ 
+@@ -598,6 +604,8 @@
+ 	mutex_init(&vcu->vcu_mutex[0]);
+ 	mutex_init(&vcu->vcu_mutex[1]);
+ 	mutex_init(&vcu->vcu_share);
++	mutex_init(&vcu->response_lock[0]);
++	mutex_init(&vcu->response_lock[1]);
+ 
+ 	return 0;
+ }
+@@ -832,6 +840,8 @@
+ 			return -EINVAL;
+ 		}
+ 		ret = vcu_ipi_handler(vcu_dev, &share_buff_data);
++		if (ret < 0)
++			return ret;
+ 		ret = (long)copy_to_user(user_data_addr, &share_buff_data,
+ 			(unsigned long)sizeof(struct share_obj));
+ 		if (ret != 0L) {
+@@ -1082,6 +1092,8 @@
+ vcu_mutex_destroy:
+ 	mutex_destroy(&vcu->vcu_mutex[0]);
+ 	mutex_destroy(&vcu->vcu_mutex[1]);
++	mutex_destroy(&vcu->response_lock[0]);
++	mutex_destroy(&vcu->response_lock[1]);
+ 	mutex_destroy(&vcu->vcu_share);
+ err_ipi_init:
+ 	devm_kfree(dev, vcu);

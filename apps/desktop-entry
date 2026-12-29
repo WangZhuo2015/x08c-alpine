@@ -1,0 +1,29 @@
+#!/bin/busybox sh
+cd /x08/apps || exit 1
+if [ "$1" = clock ] && [ ! -e /x08/classic ]; then
+    umask 077
+    if [ -f /x08/apps/key_service.py ]; then
+        python3 -IBu /x08/apps/key_service.py </dev/null >/run/x08-keys.log 2>&1 &
+    fi
+    # A missing session is the normal, unbound state. No browser or stream
+    # starts at boot. Leave token renewal to the isolated SDK process.
+    if [ -f /var/lib/x08-miot/session.json ] && [ -x /x08/apps/miot-control ]; then
+        /x08/apps/miot-control start </dev/null >/dev/null 2>&1 &
+    fi
+    # Independent of networking. A failed preflight leaves the CPU paths active.
+    if [ -c /dev/dri/renderD128 ] && [ -f /x08/graphics/ge8300-activate.py ] &&
+       [ ! -e /x08/graphics/disabled ] && mkdir /run/x08-gpu-once 2>/dev/null; then
+        (
+            python3 -IBu /x08/graphics/ge8300-activate.py
+            echo "$?" > /run/x08-gpu-once/status
+        ) </dev/null >/run/x08-gpu.log 2>&1 &
+    fi
+    if [ -f /x08/twilight/enabled ] && [ ! -e /x08/twilight/disabled ] &&
+       [ -f /x08/twilight/service/supervisor.py ] && [ -x /x08/twilight/bin/twilight ]; then
+        if python3 -IBu /x08/twilight/service/supervisor.py </dev/null >/dev/null 2>/run/x08-twilight.err; then
+            exit 0
+        fi
+    fi
+    python3 -B desktop.py 2>/run/x08-desktop.err
+fi
+exec /x08/apps/x08-native "$@"

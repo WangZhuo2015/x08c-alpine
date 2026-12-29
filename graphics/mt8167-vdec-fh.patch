@@ -1,0 +1,119 @@
+--- a/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec.c
++++ b/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec.c
+@@ -14,6 +14,7 @@
+  */
+ 
+ #include <media/v4l2-event.h>
++#include <media/v4l2-fh.h>
+ #include <media/v4l2-mem2mem.h>
+ #include <media/videobuf2-dma-contig.h>
+ 
+@@ -685,7 +686,7 @@
+ static int vidioc_vdec_qbuf(struct file *file, void *priv,
+ 			    struct v4l2_buffer *buf)
+ {
+-	struct mtk_vcodec_ctx *ctx = fh_to_ctx(priv);
++	struct mtk_vcodec_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 	struct vb2_queue *vq;
+ 	struct vb2_buffer *vb;
+ 	struct mtk_video_dec_buf *mtkbuf;
+@@ -698,7 +699,11 @@
+ 	}
+ 
+ 	vq = v4l2_m2m_get_vq(ctx->m2m_ctx, buf->type);
+-	vb = vq->bufs[buf->index];
++	if (!vq || !buf->length || !buf->m.planes)
++		return -EINVAL;
++	vb = vb2_get_buffer(vq, buf->index);
++	if (!vb)
++		return -EINVAL;
+ 	vb2_v4l2 = container_of(vb, struct vb2_v4l2_buffer, vb2_buf);
+ 	mtkbuf = container_of(vb2_v4l2, struct mtk_video_dec_buf, vb);
+ 
+@@ -718,7 +723,7 @@
+ static int vidioc_vdec_dqbuf(struct file *file, void *priv,
+ 			     struct v4l2_buffer *buf)
+ {
+-	struct mtk_vcodec_ctx *ctx = fh_to_ctx(priv);
++	struct mtk_vcodec_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 
+ 	if (ctx->state == MTK_STATE_ABORT) {
+ 		mtk_v4l2_err("[%d] Call on DQBUF after unrecoverable error",
+@@ -857,7 +862,7 @@
+ static int vidioc_vdec_g_selection(struct file *file, void *priv,
+ 			struct v4l2_selection *s)
+ {
+-	struct mtk_vcodec_ctx *ctx = fh_to_ctx(priv);
++	struct mtk_vcodec_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 	struct mtk_q_data *q_data;
+ 
+ 	if (s->type != V4L2_BUF_TYPE_VIDEO_CAPTURE)
+@@ -906,7 +911,7 @@
+ static int vidioc_vdec_s_selection(struct file *file, void *priv,
+ 				struct v4l2_selection *s)
+ {
+-	struct mtk_vcodec_ctx *ctx = fh_to_ctx(priv);
++	struct mtk_vcodec_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 
+ 	if (s->type != V4L2_BUF_TYPE_VIDEO_CAPTURE)
+ 		return -EINVAL;
+@@ -928,7 +933,7 @@
+ static int vidioc_vdec_s_fmt(struct file *file, void *priv,
+ 			     struct v4l2_format *f)
+ {
+-	struct mtk_vcodec_ctx *ctx = fh_to_ctx(priv);
++	struct mtk_vcodec_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 	struct v4l2_pix_format_mplane *pix_mp;
+ 	struct mtk_q_data *q_data;
+ 	int ret = 0;
+@@ -941,17 +946,21 @@
+ 	if (!q_data)
+ 		return -EINVAL;
+ 
++	/* CAPTURE needs the decoder instance created by OUTPUT S_FMT. */
++	if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE && !ctx->drv_handle)
++		return -EINVAL;
++
+ 	pix_mp = &f->fmt.pix_mp;
+ 	if ((f->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) &&
+ 	    vb2_is_busy(&ctx->m2m_ctx->out_q_ctx.q)) {
+ 		mtk_v4l2_err("out_q_ctx buffers already requested");
+-		ret = -EBUSY;
++		return -EBUSY;
+ 	}
+ 
+ 	if ((f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) &&
+ 	    vb2_is_busy(&ctx->m2m_ctx->cap_q_ctx.q)) {
+ 		mtk_v4l2_err("cap_q_ctx buffers already requested");
+-		ret = -EBUSY;
++		return -EBUSY;
+ 	}
+ 
+ 	fmt = mtk_vdec_find_format(f);
+@@ -995,7 +1004,7 @@
+ 	}
+ 
+ 	if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
+-		vdec_if_set_param(ctx, SET_PARAM_FB_NUM_PLANES,
++		return vdec_if_set_param(ctx, SET_PARAM_FB_NUM_PLANES,
+ 			(void *) &q_data->fmt->num_planes);
+ 
+ 	return 0;
+@@ -1005,7 +1014,7 @@
+ 				struct v4l2_frmsizeenum *fsize)
+ {
+ 	int i = 0;
+-	struct mtk_vcodec_ctx *ctx = fh_to_ctx(priv);
++	struct mtk_vcodec_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 
+ 	if (fsize->index != 0)
+ 		return -EINVAL;
+@@ -1079,7 +1088,7 @@
+ static int vidioc_vdec_g_fmt(struct file *file, void *priv,
+ 			     struct v4l2_format *f)
+ {
+-	struct mtk_vcodec_ctx *ctx = fh_to_ctx(priv);
++	struct mtk_vcodec_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 	struct v4l2_pix_format_mplane *pix_mp = &f->fmt.pix_mp;
+ 	struct vb2_queue *vq;
+ 	struct mtk_q_data *q_data;

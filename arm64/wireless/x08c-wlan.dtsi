@@ -1,0 +1,39 @@
+/* MT8167 CONNSYS. All resources match the stock running X08C device tree. */
+&{/reserved-memory/connectivity} {
+ compatible = "mediatek,consys-reserve-memory";
+};
+&{/soc} {
+ btif: btif@1100e000 {
+  compatible = "mediatek,btif";
+  reg = <0 0x1100e000 0 0x1000>, <0 0x11000380 0 0x80>, <0 0x11000400 0 0x80>;
+  interrupts = <0 107 8>, <0 94 8>, <0 95 8>;
+  clocks = <&topckgen CLK_TOP_BTIF>, <&topckgen CLK_TOP_APDMA>;
+  clock-names = "btifc", "apdmac";
+  status = "okay";
+ };
+ consys: consys@18070000 {
+  compatible = "mediatek,mt8167-consys";
+  reg = <0 0x18070000 0 0x200>, <0 0x10000000 0 0x2000>;
+  power-domains = <&spm MT8167_POWER_DOMAIN_CONN>;
+  interrupts = <0 195 8>, <0 197 8>;
+  resets = <&watchdog MT8167_TOPRGU_CONN_MCU_RST>;
+  reset-names = "connsys";
+  memory-region = <&{/reserved-memory/connectivity}>;
+  vcn35-supply = <&mt6392_vcn35_reg>;
+  vcn18-supply = <&mt6392_vcn18_reg>;
+  pinctrl-names = "default", "gps_lna_state_init", "gps_lna_state_oh", "gps_lna_state_ol";
+  pinctrl-0 = <>;
+  pinctrl-1 = <>;
+  pinctrl-2 = <>;
+  pinctrl-3 = <>;
+  status = "okay";
+ };
+ wifi: wifi@180f0000 {
+  compatible = "mediatek,wifi";
+  reg = <0 0x180f0000 0 0x5c>;
+  interrupts = <0 196 8>;
+  clocks = <&topckgen CLK_TOP_APDMA>;
+  clock-names = "wifi-dma";
+  status = "okay";
+ };
+};

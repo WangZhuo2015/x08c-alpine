@@ -1,0 +1,389 @@
+.tw-home {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--fg);
+  background: var(--bg);
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.tw-home::before {
+  /* Keep the wallpaper and gradients off the pressed-button paint path. */
+  will-change: transform;
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(6,14,34,.43), rgba(6,14,34,.23) 42%, transparent 70%),
+    linear-gradient(0deg, var(--bg), transparent 30%),
+    url("../dusk.jpg") center / cover no-repeat, var(--raised);
+}
+
+.tw-home.h-night { background: #040911; color: #b2c4df }
+.tw-home.h-night::before { opacity: .32 }
+.tw-home [hidden] { display: none !important }
+.tw-home:not([data-view="home"]) :is(header, nav, .h-player, [data-action="ask"]),
+.tw-home:not([data-view="settings"]) :is(.h-options, [data-action="back"], [data-action="pure"]),
+.tw-home[data-view="pure"]::before,
+.tw-home[data-view="pure"] [data-action="retry"] { display: none }
+
+.tw-home button, .tw-home input {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  min-height: 68px;
+  min-width: 68px;
+  padding: 0;
+}
+.tw-home button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  transition: transform 205ms cubic-bezier(.16,1.65,.38,1);
+}
+.tw-home button:disabled, .tw-home input:disabled { opacity: .43; cursor: default }
+.tw-home button:enabled:active { transform: scale(.955); transition: transform 70ms ease-out }
+.tw-home :focus-visible { outline: 3px solid var(--ice); outline-offset: 2px }
+.tw-home .h-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tw-home .h-wifi, .tw-home .h-audio { color: var(--mint) }
+.tw-home .h-offline, .tw-home .h-muted { color: var(--muted) }
+.tw-home .h-sun, .tw-home .h-clock, .tw-home .h-dusk { color: var(--peach) }
+.tw-home .h-moon, .tw-home .h-expand { color: var(--ice) }
+.tw-home .h-right { color: var(--muted); margin-left: auto; width: 30px }
+.tw-home:not(.h-disconnected) .h-offline, .tw-home.h-disconnected .h-wifi,
+.tw-home:not(.h-silent) .h-muted, .tw-home.h-silent .h-audio,
+.tw-home:not(.h-night) .h-sun, .tw-home.h-night header .h-moon { display: none }
+
+/* Leave the lake, horizon and sun on the right clear of the dial. */
+.tw-home header {
+  position: absolute;
+  inset: 32px 40px auto 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tw-home .h-brand, .tw-home .h-tools { display: flex; align-items: center }
+.tw-home .h-brand { gap: 15px; font-size: 34px; letter-spacing: .09em; font-weight: 600 }
+.tw-home .h-dusk { width: 54px; height: 54px; stroke-width: 1.7; margin-top: 5px }
+.tw-home .h-tools {
+  border-radius: 44px;
+  background: rgba(8,15,29,.56);
+  padding: 3px 10px;
+  border: 1px solid #ffffff20;
+}
+.tw-home .h-tools button { width: 82px; border-radius: 38px; font-size: 23px; gap: 10px }
+.tw-home .h-tools [data-action="wifi"] { width: 154px }
+.tw-home .h-tools [data-action="volume"] { width: 145px }
+.tw-home .h-tools button + button { position: relative }
+.tw-home .h-tools button + button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 26px;
+  width: 1px;
+  background: #ffffff2e;
+}
+
+.tw-home [data-action="dial"] {
+  position: absolute;
+  top: 146px;
+  left: 44px;
+  width: 655px;
+  height: 300px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-left: 20px;
+  gap: 33px;
+  border-radius: 28px;
+}
+.tw-home .h-time { width: 608px; fill: currentColor }
+.tw-home .h-time path { stroke: currentColor; fill: none; stroke-width: 14; stroke-linecap: round; stroke-linejoin: round }
+.tw-home .h-date { display: flex; align-items: center; gap: 32px; font-size: 34px; letter-spacing: .04em }
+.tw-home .h-date span:empty { display: none }
+.tw-home .h-date span:last-child { color: var(--peach); font-size: .82em }
+.tw-home [data-action="ask"], .tw-home [data-action="pure"], .tw-home [data-action="retry"] {
+  position: absolute;
+  left: 62px;
+  top: 482px;
+  border-radius: 48px;
+  height: 86px;
+  padding: 0 34px;
+  background: rgba(18,36,57,.86);
+  border: 1px solid #ffffff30;
+  font-size: 29px;
+  font-weight: 600;
+}
+.tw-home .h-wave { color: var(--mint); width: 40px; height: 40px }
+.tw-home [data-action="retry"] { left: 342px; color: var(--peach); font-size: 24px }
+.tw-home[data-view="pure"] [data-action="dial"] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  padding: 0 0 38px;
+  gap: 64px;
+}
+.tw-home[data-view="pure"] .h-time { width: 1030px }
+.tw-home[data-view="pure"] .h-date { color: var(--muted); font-size: 43px; gap: 46px }
+
+.tw-home nav {
+  position: absolute;
+  inset: auto 40px 38px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+.tw-home nav button {
+  background: rgba(21,35,56,.92);
+  border: 1px solid #ffffff18;
+  border-radius: 34px;
+  height: 148px;
+  padding: 0 18px 0 26px;
+  justify-content: flex-start;
+  gap: 18px;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 32px;
+  font-weight: 600;
+}
+.tw-home .h-symbol {
+  width: 80px;
+  height: 80px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--mint);
+  background: #91e6d21c;
+}
+.tw-home [data-action="camera"] .h-symbol { color: var(--ice); background: #a9cfff20 }
+.tw-home [data-action="music"] .h-symbol { color: var(--rose); background: #ff929e1c }
+.tw-home .h-symbol svg { width: 46px; height: 46px; stroke-width: 2 }
+.tw-home .h-detail { display: block; color: var(--muted); font-size: 23px; font-weight: 400; margin-top: 7px }
+.tw-home.h-night nav button, .tw-home.h-night .h-player, .tw-home.h-night [data-action="ask"] { background: #0c1524 }
+
+.tw-home .h-player {
+  position: absolute;
+  top: 422px;
+  right: 40px;
+  width: 638px;
+  height: 164px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px 0 28px;
+  border-radius: 34px;
+  background: rgba(13,24,43,.95);
+  border: 1px solid #ffffff20;
+}
+.tw-home [data-action="openMusic"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0 284px 0 28px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  border-radius: inherit;
+  text-align: left;
+}
+.tw-home .h-track, .tw-home .h-byline bdi { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.tw-home .h-track { font-size: 32px; font-weight: 600 }
+.tw-home .h-byline { display: flex; font-size: 22px; color: var(--muted) }
+.tw-home .h-byline span { flex: none; color: var(--rose) }
+.tw-home .h-byline bdi:not(:empty) { border-left: 1px solid var(--divider); margin-left: 14px; padding-left: 14px }
+.tw-home .h-transport { display: flex; align-items: center; gap: 6px; margin-left: auto; position: relative }
+.tw-home .h-transport button { width: 76px; height: 80px; border-radius: 50% }
+.tw-home .h-transport [data-action="toggle"] { width: 80px; background: var(--rose); color: var(--ink) }
+.tw-home .h-transport svg { fill: currentColor }
+.tw-home .h-playing .h-play, .tw-home .h-player:not(.h-playing) .h-pause { display: none }
+.tw-home .h-meter:not([hidden]) { display: flex }
+.tw-home .h-meter {
+  pointer-events: none;
+  position: absolute;
+  inset: auto 30px 13px;
+  align-items: center;
+  gap: 16px;
+  font-size: 19px;
+  color: var(--muted);
+}
+.tw-home .h-meter > div { flex: 1; height: 6px; background: var(--divider); border-radius: 6px; overflow: hidden }
+.tw-home .h-meter div div { background: var(--rose); height: 100%; transform-origin: left }
+.tw-home .h-timed [data-action="openMusic"],
+.tw-home .h-timed .h-transport { padding-bottom: 30px }
+
+/* Settings keep the live dial as a preview, including the night palette. */
+.tw-home[data-view="settings"]::before {
+  right: 690px;
+  background-size: cover, cover, 2048px 1280px;
+  background-position: 76% top;
+}
+.tw-home[data-view="settings"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 690px 0 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 8%, #080f1d73 34%, #080f1d61 46%, transparent 64%);
+  z-index: 0;
+}
+.tw-home[data-view="settings"] > button { z-index: 1 }
+.tw-home[data-view="settings"] [data-action="dial"] {
+  width: 530px;
+  left: 30px;
+  top: 116px;
+  gap: 23px;
+  padding: 0;
+  align-items: center;
+}
+.tw-home[data-view="settings"] .h-time { width: 464px }
+.tw-home[data-view="settings"] .h-date { font-size: 28px; gap: 22px }
+.tw-home [data-action="back"] {
+  position: absolute;
+  inset: 36px auto auto 32px;
+  border-radius: 44px;
+  padding: 0 22px;
+  height: 78px;
+  font-size: 34px;
+  font-weight: 600;
+}
+.tw-home [data-action="pure"] { left: 174px; width: 242px; top: 638px }
+.tw-home[data-view="settings"] [data-action="retry"] { left: 174px; width: 242px; top: 518px }
+.tw-home .h-options {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 690px;
+  padding: 54px 42px;
+}
+.tw-home h2 { color: var(--muted); margin: 0 0 18px 16px; font-size: 24px; font-weight: 400; letter-spacing: .05em }
+.tw-home .h-group { background: var(--surface); border-radius: 34px; padding: 0 30px; margin-bottom: 44px }
+.tw-home .h-group > button, .tw-home .h-level > div { width: 100%; height: 123px; gap: 20px; justify-content: flex-start; font-size: 30px }
+.tw-home .h-group > button + *, .tw-home .h-level { border-top: 1px solid var(--divider) }
+.tw-home .h-group .h-detail, .tw-home output { margin: 0 0 0 auto; font-size: 24px }
+.tw-home .h-group .h-right { margin-left: 0 }
+.tw-home .h-level { padding: 28px 0 }
+.tw-home .h-level > div { display: flex; align-items: center; height: 48px }
+.tw-home .h-level > div + div { height: 80px; margin-top: 20px }
+.tw-home .h-level button { background: var(--raised); width: 74px; height: 74px; border-radius: 50% }
+.tw-home input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 80px;
+  touch-action: none;
+  background: transparent;
+}
+.tw-home input::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: 8px;
+  background: linear-gradient(to right, var(--mint) var(--level), var(--divider) var(--level));
+}
+.tw-home input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 42px;
+  height: 42px;
+  margin-top: -15px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+.tw-home .h-switch { margin-left: auto; padding: 6px; width: 84px; height: 48px; border-radius: 30px; background: var(--divider) }
+.tw-home .h-switch::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--fg);
+  transition: transform .18s ease-out;
+}
+.tw-home [aria-checked="true"] .h-switch { background: var(--mint) }
+.tw-home [aria-checked="true"] .h-switch::before { background: var(--ink); transform: translateX(36px) }
+
+@media (prefers-reduced-motion: reduce) {
+  .tw-home button, .tw-home button:enabled:active, .tw-home .h-switch::before { transition: none }
+  .tw-home button:enabled:active { transform: none; opacity: .65 }
+}
+
+/* All desktops share the same clock, media controls and app launchers. */
+.tw-home:not([data-view="settings"]) .h-desktops {display:none}
+.tw-home .h-desktops {position:absolute;z-index:1;left:54px;top:415px;width:482px}
+.tw-home .h-desktops>div {display:flex;gap:16px}
+.tw-home .h-desktops button {height:94px;flex:1;border-radius:28px;background:var(--surface);border:2px solid var(--divider)}
+.tw-home .h-desktops button[aria-pressed="true"] {background:#163d40;color:var(--mint);border-color:var(--mint)}
+.tw-home .h-desktops .h-dusk {width:39px;height:39px;margin:0}
+.tw-home[data-view="settings"] [data-action="retry"] {top:602px;left:312px}
+.tw-home[data-view="settings"]:has([data-action="retry"]:not([hidden])) [data-action="pure"] {left:40px;top:602px}
+.tw-home[data-desktop="muse"][data-view="home"]::before {
+  background:radial-gradient(ellipse 570px 435px at 50% 36%,#254554,transparent 98%),linear-gradient(155deg,#122338,#080f1e);
+}
+.tw-home[data-desktop="muse"][data-view="home"] .h-brand {visibility:hidden}
+.tw-home[data-desktop="muse"][data-view="home"] [data-action="dial"] {
+  top:26px;left:50px;padding:0;width:470px;height:88px;flex-direction:row;justify-content:flex-start;gap:28px;
+}
+.tw-home[data-desktop="muse"][data-view="home"] .h-time {width:186px}
+.tw-home[data-desktop="muse"][data-view="home"] .h-date {font-size:21px;gap:10px;letter-spacing:0;color:#bbd1df}
+.tw-home [data-action="portrait"] {
+  position:absolute;left:496px;top:156px;width:288px;height:288px;border-radius:50%;
+  background:#18334a;color:var(--mint);box-shadow:0 0 0 7px #c4f5ff16,0 0 0 8px #bbfff032;
+}
+.tw-home [data-action="portrait"] .h-icon {width:100px;height:100px;stroke-width:1.5}
+.tw-home [data-action="portrait"].is-ready .h-icon {display:none}
+.tw-home [data-action="portrait"]:enabled:active {transform:none;box-shadow:0 0 0 8px #91e6d280}
+.tw-home[data-desktop="muse"] [data-action="ask"] {
+  top:502px;left:475px;width:330px;font-size:28px;background:var(--mint);color:var(--ink);
+}
+.tw-home[data-desktop="muse"] [data-action="ask"] .h-wave {color:inherit}
+.tw-home[data-desktop="muse"] .h-player {top:464px;right:34px;width:406px;height:148px;display:block;padding:0}
+.tw-home[data-desktop="muse"] [data-action="openMusic"] {padding:0 20px;height:68px;text-align:center;align-items:center}
+.tw-home[data-desktop="muse"] .h-track {max-width:100%;font-size:25px}
+.tw-home[data-desktop="muse"] .h-byline {display:none}
+.tw-home[data-desktop="muse"] .h-transport {justify-content:center;gap:22px;margin-top:66px}
+.tw-home[data-desktop="muse"] .h-transport button {height:70px;width:70px}
+.tw-home[data-desktop="muse"] nav {inset:auto 80px 47px;gap:24px}
+.tw-home[data-desktop="muse"] nav button {height:100px;border-radius:36px;font-size:27px;justify-content:center;padding:0}
+.tw-home[data-desktop="muse"] nav .h-symbol {width:50px;height:50px;background:none}
+.tw-home[data-desktop="muse"] nav .h-right,.tw-home[data-desktop="muse"] nav .h-detail {display:none}
+
+.tw-home .h-tools [data-action="timer"] {gap:0}
+.tw-home .h-tools [data-action="timer"].active {width:122px;font-variant-numeric:tabular-nums;color:var(--mint)}
+.tw-home [data-action="timer"].active svg {display:none}
+.tw-home [data-action="profile"] {position:absolute;left:84px;top:505px;width:238px;height:78px;background:var(--surface);border-radius:42px;color:var(--mint);font-size:25px}
+.tw-home .h-countdown {margin:auto;width:650px;padding:28px;border:1px solid #ffffff29;border-radius:38px;background:#102035;color:var(--fg);text-align:center}
+.tw-home .h-countdown::backdrop {background:#010914bc}
+.tw-home .h-countdown>div {display:flex;align-items:center;justify-content:space-between;font-size:30px}
+.tw-home .h-countdown button {min-width:122px;background:#203650;height:74px;border-radius:28px;font-size:25px}
+.tw-home .h-countdown output {display:block;font-size:82px;line-height:2.2;font-variant-numeric:tabular-nums}
+.tw-home .h-countdown [data-action="timerStart"] {width:100%;margin-top:24px;background:var(--mint);color:var(--ink)}
+.tw-home[data-desktop="muse"][data-view="settings"]::before {background:radial-gradient(ellipse at 44% 35%,#204855,#080f1e)}
+.tw-home[data-desktop="muse"][data-view="settings"] .h-time {width:264px}
+
+/* Only animate below the native portrait, leaving its plane intact. */
+.tw-home .h-veil {
+  position:absolute;inset:450px 0 0;z-index:10;padding-top:16px;
+  background:linear-gradient(transparent,#080f1e 58px);
+  will-change:transform;transform:translate3d(0,0,0);
+}
+.tw-home .h-veil[inert] {transform:translate3d(0,100%,0);pointer-events:none}
+.tw-home .h-standby {
+  margin:0 auto;width:950px;height:310px;padding:22px 36px;
+  border-radius:36px;border:1px solid #37526f;background:#101e32;color:var(--fg);
+}
+.tw-home .h-veil:not([inert]) {animation:h-standby-in .16s ease-out}
+@keyframes h-standby-in {from {transform:translateY(22px)}}
+.tw-home .h-standby strong {font-size:32px}
+.tw-home .h-standby p {margin:10px 0 14px;font-size:25px;line-height:1.4;color:#c8d8e9}
+.tw-home .h-standby div {display:flex;gap:20px;justify-content:flex-end}
+.tw-home .h-standby button {background:#1c3249;border-radius:28px;min-width:186px;height:78px;padding:0 26px}
+.tw-home .h-standby [data-action="listenAgain"] {background:var(--mint);color:var(--ink);font-weight:bold}

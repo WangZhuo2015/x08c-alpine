@@ -1,0 +1,12 @@
+"""Shared 1280 x 800 X08C palette. No Pillow, I/O or device state on import."""
+BG = '#080F1D'
+SURFACE = '#101B2D'
+RAISED = '#1B2B43'
+DIVIDER = '#293D55'
+FG = '#F5F8FF'
+MUTED = '#A1B4CD'
+MINT = '#91E6D2'
+ICE = '#A9CFFF'
+PEACH = '#FFC298'
+INK = '#0A1A28'
+ROSE = '#FF929E'

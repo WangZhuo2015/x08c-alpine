@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+[ "$$" = 1 ] || exit 2
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+umask 022
+hostname x08c
+mount -t tmpfs -o mode=755,size=24m tmpfs /run
+mount -t tmpfs -o mode=1777,size=64m tmpfs /tmp
+mkdir -p /dev/pts /dev/shm /run/lock /run/user
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=1777,size=32m tmpfs /dev/shm
+ln -s /proc/self/fd /dev/fd
+ln -s /proc/self/fd/0 /dev/stdin
+ln -s /proc/self/fd/1 /dev/stdout
+ln -s /proc/self/fd/2 /dev/stderr
+touch /run/utmp
+ip link set lo up
+echo "<4>X08C_ROOT arch=$(uname -m) pid=$$ alpine=$(cat /etc/alpine-release)" >/dev/kmsg
+/x08/show-panel
+exec /sbin/init

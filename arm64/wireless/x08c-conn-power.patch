@@ -1,0 +1,14 @@
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -1034,6 +1034,11 @@
+ 			pd->genpd.flags |= GENPD_FLAG_ALWAYS_ON;
+ 	}
+ 
++	/* On X08C, WMT must cycle CONN independently of the boot display. */
++	if (scpsys->soc_data == &mt8167_scpsys_data &&
++	    id == MT8167_POWER_DOMAIN_CONN && of_machine_is_compatible("xiaomi,x08c"))
++		pd->genpd.flags |= GENPD_FLAG_NO_STAY_ON;
++
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_ACTIVE_WAKEUP))
+ 		pd->genpd.flags |= GENPD_FLAG_ACTIVE_WAKEUP;
+ 

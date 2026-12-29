@@ -1,0 +1,1009 @@
+--- a/drivers/media/platform/mtk-vcodec-mt8167/Makefile
++++ b/drivers/media/platform/mtk-vcodec-mt8167/Makefile
+@@ -1,7 +1,5 @@
+ 
+-obj-$(CONFIG_VIDEO_MEDIATEK_VCODEC_MT8167) += mtk-vcodec-dec.o \
+-				       mtk-vcodec-enc.o \
+-				       mtk-vcodec-common.o
++obj-y += mtk-vcodec-dec.o mtk-vcodec-common.o
+ 
+ mtk-vcodec-dec-y := vdec/vdec_common_if.o \
+ 		mtk_vcodec_dec_drv.o \
+@@ -11,14 +9,6 @@
+ 		mtk_vcodec_dec_pm.o \
+ 
+ 
+-mtk-vcodec-enc-y := venc/venc_common_if.o \
+-		mtk_vcodec_enc.o \
+-		mtk_vcodec_enc_drv.o \
+-		mtk_vcodec_enc_pm.o \
+-		venc_drv_if.o \
+-		venc_vcu_if.o \
+-
+-
+ mtk-vcodec-common-y := mtk_vcodec_intr.o \
+ 		mtk_vcodec_util.o\
+ 
+--- a/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec.c
++++ b/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec.c
+@@ -32,6 +32,11 @@
+ #define DFT_CFG_WIDTH	MTK_VDEC_MIN_W
+ #define DFT_CFG_HEIGHT	MTK_VDEC_MIN_H
+ 
++static struct vb2_buffer *mtk_vb2(struct vb2_v4l2_buffer *buf)
++{
++	return buf ? &buf->vb2_buf : NULL;
++}
++
+ static struct mtk_video_fmt mtk_video_formats[] = {
+ 	{
+ 		.fourcc = V4L2_PIX_FMT_MT21C,
+@@ -39,7 +44,7 @@
+ 		.num_planes = 2,
+ 	},
+ 	{
+-		.fourcc = V4L2_PIX_FMT_MT21,
++		.fourcc = V4L2_PIX_FMT_MM21,
+ 		.type = MTK_FMT_FRAME,
+ 		.num_planes = 2,
+ 	},
+@@ -374,14 +379,14 @@
+ 		return;
+ 	}
+ 
+-	src_buf = v4l2_m2m_next_src_buf(ctx->m2m_ctx);
++	src_buf = mtk_vb2(v4l2_m2m_next_src_buf(ctx->m2m_ctx));
+ 	if (src_buf == NULL) {
+ 		v4l2_m2m_job_finish(dev->m2m_dev_dec, ctx->m2m_ctx);
+ 		mtk_v4l2_debug(1, "[%d] src_buf empty!!", ctx->id);
+ 		return;
+ 	}
+ 
+-	dst_buf = v4l2_m2m_next_dst_buf(ctx->m2m_ctx);
++	dst_buf = mtk_vb2(v4l2_m2m_next_dst_buf(ctx->m2m_ctx));
+ 	if (dst_buf == NULL) {
+ 		v4l2_m2m_job_finish(dev->m2m_dev_dec, ctx->m2m_ctx);
+ 		mtk_v4l2_debug(1, "[%d] dst_buf empty!!", ctx->id);
+@@ -424,12 +429,12 @@
+ 
+ 	if (src_buf_info->lastframe) {
+ 		/* update src buf status */
+-		src_buf = v4l2_m2m_src_buf_remove(ctx->m2m_ctx);
++		src_buf = mtk_vb2(v4l2_m2m_src_buf_remove(ctx->m2m_ctx));
+ 		src_buf_info->lastframe = false;
+ 		v4l2_m2m_buf_done(&src_buf_info->vb, VB2_BUF_STATE_DONE);
+ 
+ 		/* update dst buf status */
+-		dst_buf = v4l2_m2m_dst_buf_remove(ctx->m2m_ctx);
++		dst_buf = mtk_vb2(v4l2_m2m_dst_buf_remove(ctx->m2m_ctx));
+ 		dst_buf_info->used = false;
+ 
+ 		vdec_if_decode(ctx, NULL, NULL, &src_chg);
+@@ -479,7 +484,7 @@
+ 			dst_buf->index,
+ 			ret, src_chg);
+ 		if (mtk_vcodec_unsupport) {
+-			src_buf = v4l2_m2m_src_buf_remove(ctx->m2m_ctx);
++			src_buf = mtk_vb2(v4l2_m2m_src_buf_remove(ctx->m2m_ctx));
+ 			v4l2_m2m_buf_done(&src_buf_info->vb, VB2_BUF_STATE_DONE);
+ 			/*
+ 			 * If cncounter the src unsupport during play, egs:
+@@ -490,7 +495,7 @@
+ 			ctx->state = MTK_STATE_FLUSH;
+ 			mtk_vdec_queue_stop_play_event(ctx);
+ 		} else {
+-			src_buf = v4l2_m2m_src_buf_remove(ctx->m2m_ctx);
++			src_buf = mtk_vb2(v4l2_m2m_src_buf_remove(ctx->m2m_ctx));
+ 			v4l2_m2m_buf_done(&src_buf_info->vb, VB2_BUF_STATE_ERROR);
+ 		}
+ 	} else if (ret == 0 && res_chg == false) {
+@@ -498,13 +503,13 @@
+ 		 * we only return src buffer with VB2_BUF_STATE_DONE
+ 		 * when decode success without resolution change except rv30/rv40.
+ 		 */
+-		src_buf = v4l2_m2m_src_buf_remove(ctx->m2m_ctx);
++		src_buf = mtk_vb2(v4l2_m2m_src_buf_remove(ctx->m2m_ctx));
+ 		v4l2_m2m_buf_done(&src_buf_info->vb, VB2_BUF_STATE_DONE);
+ 	} else {
+ 		mtk_v4l2_debug(1, "Need more capture buffer\n");
+ 	}
+ 
+-	dst_buf = v4l2_m2m_dst_buf_remove(ctx->m2m_ctx);
++	dst_buf = mtk_vb2(v4l2_m2m_dst_buf_remove(ctx->m2m_ctx));
+ 	clean_display_buffer(ctx);
+ 	clean_free_buffer(ctx);
+ 
+@@ -665,14 +670,14 @@
+ 	struct mtk_q_data *src_q_data, *dst_q_data;
+ 	struct vdec_pic_info *picinfo;
+ 
+-	fourcc = V4L2_PIX_FMT_MT21;
++	fourcc = V4L2_PIX_FMT_MM21;
+ 	picinfo = &ctx->picinfo;
+ 	src_q_data = &ctx->q_data[MTK_Q_DATA_SRC];
+ 	dst_q_data = &ctx->q_data[MTK_Q_DATA_DST];
+ 	num_planes = dst_q_data->fmt->num_planes;
+ 
+ 		fourcc = picinfo->ufo_mode == 0U ?
+-			V4L2_PIX_FMT_MT21 : V4L2_PIX_FMT_MT21C;
++			V4L2_PIX_FMT_MM21 : V4L2_PIX_FMT_MT21C;
+ 
+ 	return fourcc;
+ }
+@@ -727,9 +732,9 @@
+ static int vidioc_vdec_querycap(struct file *file, void *priv,
+ 				struct v4l2_capability *cap)
+ {
+-	strlcpy(cap->driver, MTK_VCODEC_DEC_NAME, sizeof(cap->driver));
+-	strlcpy(cap->bus_info, MTK_PLATFORM_STR, sizeof(cap->bus_info));
+-	strlcpy(cap->card, MTK_PLATFORM_STR, sizeof(cap->card));
++	strscpy(cap->driver, MTK_VCODEC_DEC_NAME, sizeof(cap->driver));
++	strscpy(cap->bus_info, MTK_PLATFORM_STR, sizeof(cap->bus_info));
++	strscpy(cap->card, MTK_PLATFORM_STR, sizeof(cap->card));
+ 
+ 	return 0;
+ }
+@@ -1290,7 +1295,7 @@
+ 		return;
+ 	}
+ 
+-	src_buf = v4l2_m2m_next_src_buf(ctx->m2m_ctx);
++	src_buf = mtk_vb2(v4l2_m2m_next_src_buf(ctx->m2m_ctx));
+ 	if (!src_buf) {
+ 		mtk_v4l2_err("No src buffer");
+ 		return;
+@@ -1337,7 +1342,7 @@
+ 		 * in bs
+ 		 */
+ 
+-		src_buf = v4l2_m2m_src_buf_remove(ctx->m2m_ctx);
++		src_buf = mtk_vb2(v4l2_m2m_src_buf_remove(ctx->m2m_ctx));
+ 		v4l2_m2m_buf_done(to_vb2_v4l2_buffer(src_buf),
+ 					VB2_BUF_STATE_DONE);
+ 		mtk_v4l2_debug(ret ? 0 : 1,
+@@ -1587,8 +1592,6 @@
+ 	.queue_setup	= vb2ops_vdec_queue_setup,
+ 	.buf_prepare	= vb2ops_vdec_buf_prepare,
+ 	.buf_queue	= vb2ops_vdec_buf_queue,
+-	.wait_prepare	= vb2_ops_wait_prepare,
+-	.wait_finish	= vb2_ops_wait_finish,
+ 	.buf_init	= vb2ops_vdec_buf_init,
+ 	.buf_finish	= vb2ops_vdec_buf_finish,
+ 	.start_streaming	= vb2ops_vdec_start_streaming,
+@@ -1637,7 +1640,8 @@
+ 	mtk_v4l2_debug(4, "[%d]", ctx->id);
+ 
+ 	src_vq->type		= V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+-	src_vq->io_modes	= VB2_DMABUF | VB2_MMAP;
++	src_vq->io_modes	= VB2_MMAP;
++	src_vq->dev = ctx->dev->pm.dev;
+ 	src_vq->drv_priv	= ctx;
+ 	src_vq->buf_struct_size = sizeof(struct mtk_video_dec_buf);
+ 	src_vq->ops		= &mtk_vdec_vb2_ops;
+@@ -1652,7 +1656,8 @@
+ 		return ret;
+ 	}
+ 	dst_vq->type		= V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+-	dst_vq->io_modes	= VB2_DMABUF | VB2_MMAP;
++	dst_vq->io_modes	= VB2_MMAP;
++	dst_vq->dev = ctx->dev->pm.dev;
+ 	dst_vq->drv_priv	= ctx;
+ 	dst_vq->buf_struct_size = sizeof(struct mtk_video_dec_buf);
+ 	dst_vq->ops		= &mtk_vdec_vb2_ops;
+--- a/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec_drv.c
++++ b/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec_drv.c
+@@ -18,6 +18,7 @@
+ #include <linux/irq.h>
+ #include <linux/module.h>
+ #include <linux/of_device.h>
++#include <linux/of_platform.h>
+ #include <linux/of.h>
+ #include <media/v4l2-event.h>
+ #include <media/v4l2-mem2mem.h>
+@@ -108,7 +109,7 @@
+ 	ctx->id = dev->id_counter++;
+ 	v4l2_fh_init(&ctx->fh, video_devdata(file));
+ 	file->private_data = &ctx->fh;
+-	v4l2_fh_add(&ctx->fh);
++	v4l2_fh_add(&ctx->fh, file);
+ 	INIT_LIST_HEAD(&ctx->list);
+ 	ctx->dev = dev;
+ 	init_waitqueue_head(&ctx->queue);
+@@ -131,7 +132,9 @@
+ 	mtk_vcodec_dec_set_default_params(ctx);
+ 
+ 	if (v4l2_fh_is_singular(&ctx->fh)) {
+-		mtk_vcodec_dec_pw_on(&dev->pm);
++		ret = mtk_vcodec_dec_pw_on(&dev->pm);
++		if (ret < 0)
++			goto err_power;
+ 		/*
+ 		 * vcu_load_firmware checks if it was loaded already and
+ 		 * does nothing in that case
+@@ -160,11 +163,13 @@
+ 
+ 	/* Deinit when failure occurred */
+ err_load_fw:
++	mtk_vcodec_dec_pw_off(&dev->pm);
++err_power:
+ 	v4l2_m2m_ctx_release(ctx->m2m_ctx);
+ err_m2m_ctx_init:
+ 	v4l2_ctrl_handler_free(&ctx->ctrl_hdl);
+ err_ctrls_setup:
+-	v4l2_fh_del(&ctx->fh);
++	v4l2_fh_del(&ctx->fh, file);
+ 	v4l2_fh_exit(&ctx->fh);
+ 	kfree(ctx->empty_flush_buf);
+ 	kfree(ctx);
+@@ -192,7 +197,7 @@
+ 
+ 	if (v4l2_fh_is_singular(&ctx->fh))
+ 		mtk_vcodec_dec_pw_off(&dev->pm);
+-	v4l2_fh_del(&ctx->fh);
++	v4l2_fh_del(&ctx->fh, file);
+ 	v4l2_fh_exit(&ctx->fh);
+ 	v4l2_ctrl_handler_free(&ctx->ctrl_hdl);
+ 
+@@ -212,6 +217,11 @@
+ 	.mmap		= v4l2_m2m_fop_mmap,
+ };
+ 
++static void mtk_vdec_put_device(void *data)
++{
++	platform_device_put(data);
++}
++
+ static int mtk_vcodec_probe(struct platform_device *pdev)
+ {
+ 	struct mtk_vcodec_dev *dev;
+@@ -226,12 +236,22 @@
+ 	INIT_LIST_HEAD(&dev->ctx_list);
+ 	dev->plat_dev = pdev;
+ 
+-	dev->vcu_plat_dev = vpu_get_plat_device(dev->plat_dev);
+-	if (dev->vcu_plat_dev == NULL) {
++	{
++		struct device_node *node = of_parse_phandle(pdev->dev.of_node, "mediatek,vpu", 0);
++		if (!node)
++			return -EINVAL;
++		dev->vcu_plat_dev = of_find_device_by_node(node);
++		of_node_put(node);
++	}
++	if (!dev->vcu_plat_dev || !platform_get_drvdata(dev->vcu_plat_dev)) {
++		platform_device_put(dev->vcu_plat_dev);
+ 		mtk_v4l2_err("[VCU] vcu device in not ready");
+ 		return -EPROBE_DEFER;
+ 	}
+ 
++	ret = devm_add_action_or_reset(&pdev->dev, mtk_vdec_put_device, dev->vcu_plat_dev);
++	if (ret)
++		return ret;
+ 	ret = mtk_vcodec_init_dec_pm(dev);
+ 	if (ret < 0) {
+ 		dev_err(&pdev->dev, "Failed to get mt vcodec clock source");
+@@ -245,7 +265,16 @@
+ 			ret = -ENXIO;
+ 			goto err_res;
+ 		}
+-		dev->reg_base[i] = devm_ioremap_resource(&pdev->dev, res);
++		/* VDEC_SYS is shared with the existing MT8167 clock provider. */
++		if (i == VDEC_SYS) {
++			dev->reg_base[i] = devm_ioremap(&pdev->dev, res->start, resource_size(res));
++			if (!dev->reg_base[i]) {
++				ret = -ENOMEM;
++				goto err_res;
++			}
++		} else {
++			dev->reg_base[i] = devm_ioremap_resource(&pdev->dev, res);
++		}
+ 		if (IS_ERR((__force void *)dev->reg_base[i])) {
+ 			ret = PTR_ERR((__force void *)dev->reg_base[i]);
+ 			goto err_res;
+@@ -253,14 +282,10 @@
+ 		mtk_v4l2_debug(2, "reg[%d] base=%p", i, dev->reg_base[i]);
+ 	}
+ 
+-	res = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
+-	if (res == NULL) {
+-		dev_err(&pdev->dev, "failed to get irq resource");
+-		ret = -ENOENT;
++	ret = platform_get_irq(pdev, 0);
++	if (ret < 0)
+ 		goto err_res;
+-	}
+-
+-	dev->dec_irq = platform_get_irq(pdev, 0);
++	dev->dec_irq = ret;
+ 	ret = devm_request_irq(&pdev->dev, dev->dec_irq,
+ 			mtk_vcodec_dec_irq_handler, 0, pdev->name, dev);
+ 	if (ret) {
+@@ -328,7 +353,7 @@
+ 		goto err_event_workq;
+ 	}
+ 
+-	ret = video_register_device(vfd_dec, VFL_TYPE_GRABBER, 0);
++	ret = video_register_device(vfd_dec, VFL_TYPE_VIDEO, 0);
+ 	if (ret) {
+ 		mtk_v4l2_err("Failed to register video device");
+ 		goto err_dec_reg;
+@@ -361,7 +386,7 @@
+ 
+ MODULE_DEVICE_TABLE(of, mtk_vcodec_match);
+ 
+-static int mtk_vcodec_dec_remove(struct platform_device *pdev)
++static void mtk_vcodec_dec_remove(struct platform_device *pdev)
+ {
+ 	struct mtk_vcodec_dev *dev = platform_get_drvdata(pdev);
+ 
+@@ -375,7 +400,6 @@
+ 
+ 	v4l2_device_unregister(&dev->v4l2_dev);
+ 	mtk_vcodec_release_dec_pm(dev);
+-	return 0;
+ }
+ 
+ static struct platform_driver mtk_vcodec_dec_driver = {
+--- a/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec_pm.c
++++ b/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec_pm.c
+@@ -32,7 +32,6 @@
+ 	pdev = mtkdev->plat_dev;
+ 	pm = &mtkdev->pm;
+ 	pm->mtkdev = mtkdev;
+-	pm->chip_node = of_find_compatible_node(NULL, NULL, "mediatek,mt8173-vcodec-dec");
+ 	node = of_parse_phandle(pdev->dev.of_node, "mediatek,larb", 0);
+ 	if (!node) {
+ 		mtk_v4l2_err("of_parse_phandle mediatek,larb fail!");
+@@ -40,10 +39,9 @@
+ 	}
+ 
+ 	pdev = of_find_device_by_node(node);
+-	if (WARN_ON(!pdev)) {
+-		of_node_put(node);
+-		return -1;
+-	}
++	of_node_put(node);
++	if (!pdev)
++		return -EPROBE_DEFER;
+ 	pm->larbvdec = &pdev->dev;
+ 	pdev = mtkdev->plat_dev;
+ 	pm->dev = &pdev->dev;
+@@ -60,6 +58,10 @@
+ 		ret = PTR_ERR(pm->univpll_d2);
+ 	}
+ 
++	if (ret) {
++		put_device(pm->larbvdec);
++		return ret;
++	}
+ 	pm_runtime_enable(&pdev->dev);
+ 
+ 	return ret;
+@@ -68,15 +70,12 @@
+ void mtk_vcodec_release_dec_pm(struct mtk_vcodec_dev *dev)
+ {
+ 	pm_runtime_disable(dev->pm.dev);
++	put_device(dev->pm.larbvdec);
+ }
+ 
+-void mtk_vcodec_dec_pw_on(struct mtk_vcodec_pm *pm)
++int mtk_vcodec_dec_pw_on(struct mtk_vcodec_pm *pm)
+ {
+-	int ret;
+-
+-	ret = pm_runtime_get_sync(pm->dev);
+-	if (ret)
+-		mtk_v4l2_err("pm_runtime_get_sync fail %d", ret);
++	return pm_runtime_resume_and_get(pm->dev);
+ }
+ 
+ void mtk_vcodec_dec_pw_off(struct mtk_vcodec_pm *pm)
+@@ -88,37 +87,29 @@
+ 		mtk_v4l2_err("pm_runtime_put_sync fail %d", ret);
+ }
+ 
+-void mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm)
++int mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm)
+ {
+ 	int ret;
+ 
+-	if (pm->chip_node) {
+-		ret = clk_set_rate(pm->vcodecpll, 1482 * 1000000);
+-		if (ret)
+-			mtk_v4l2_err("clk_set_rate vcodecpll fail %d", ret);
+-
+-		ret = clk_set_rate(pm->vencpll, 800 * 1000000);
+-		if (ret)
+-			mtk_v4l2_err("clk_set_rate vencpll fail %d", ret);
+-	}
+-
+ 	ret = clk_prepare_enable(pm->vcodecpll);
+ 	if (ret)
+-		mtk_v4l2_err("clk_prepare_enable vcodecpll fail %d", ret);
+-
++		return ret;
+ 	ret = clk_prepare_enable(pm->univpll_d2);
+ 	if (ret)
+-		mtk_v4l2_err("clk_prepare_enable univpll_d2 fail %d", ret);
++		goto disable_sel;
++	ret = pm_runtime_resume_and_get(pm->larbvdec);
++	if (ret >= 0)
++		return 0;
+ 
+-	ret = mtk_smi_larb_get(pm->larbvdec);
+-	if (ret)
+-		mtk_v4l2_err("mtk_smi_larb_get larbvdec fail %d", ret);
+-
++	clk_disable_unprepare(pm->univpll_d2);
++disable_sel:
++	clk_disable_unprepare(pm->vcodecpll);
++	return ret;
+ }
+ 
+ void mtk_vcodec_dec_clock_off(struct mtk_vcodec_pm *pm)
+ {
+-	mtk_smi_larb_put(pm->larbvdec);
+-	clk_disable_unprepare(pm->vdec_sel);
++	pm_runtime_put_sync(pm->larbvdec);
++	clk_disable_unprepare(pm->vcodecpll);
+ 	clk_disable_unprepare(pm->univpll_d2);
+ }
+--- a/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec_pm.h
++++ b/drivers/media/platform/mtk-vcodec-mt8167/mtk_vcodec_dec_pm.h
+@@ -20,9 +20,9 @@
+ int mtk_vcodec_init_dec_pm(struct mtk_vcodec_dev *dev);
+ void mtk_vcodec_release_dec_pm(struct mtk_vcodec_dev *dev);
+ 
+-void mtk_vcodec_dec_pw_on(struct mtk_vcodec_pm *pm);
++int mtk_vcodec_dec_pw_on(struct mtk_vcodec_pm *pm);
+ void mtk_vcodec_dec_pw_off(struct mtk_vcodec_pm *pm);
+-void mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm);
++int mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm);
+ void mtk_vcodec_dec_clock_off(struct mtk_vcodec_pm *pm);
+ 
+ #endif /* _MTK_VCODEC_DEC_PM_H_ */
+--- a/drivers/media/platform/mtk-vcodec-mt8167/vdec/vdec_common_if.c
++++ b/drivers/media/platform/mtk-vcodec-mt8167/vdec/vdec_common_if.c
+@@ -204,7 +204,7 @@
+ 	break;
+ 	}
+ 
+-	inst->vcu.dev = vpu_get_plat_device(ctx->dev->plat_dev);
++	inst->vcu.dev = ctx->dev->vcu_plat_dev;
+ 	inst->vcu.ctx = ctx;
+ 	inst->vcu.handler = vcu_dec_ipi_handler;
+ 
+@@ -273,19 +273,11 @@
+ 		inst->vsi->dec.fb_dma[i] = fb_dma[i];
+ 
+ 	inst->vsi->dec.vdec_fb_va = vdec_fb_va;
+-	inst->vsi->dec.bs_fd = (uint64_t)get_mapped_fd(bs->dmabuf);
+-
+-	if (fb != NULL) {
+-		inst->vsi->dec.index = fb->index;
+-		for (i = 0; i < num_planes; i++) {
+-			inst->vsi->dec.fb_fd[i] =
+-				(uint64_t)get_mapped_fd(fb->fb_base[i].dmabuf);
+-		}
+-	} else {
+-		inst->vsi->dec.index = 0xFF;
+-		for (i = 0; i < num_planes; i++)
+-			inst->vsi->dec.fb_fd[i] = 0;
+-	}
++	/* MMAP queues share IOVAs. No dma-buf descriptors cross tasks. */
++	inst->vsi->dec.bs_fd = 0;
++	inst->vsi->dec.index = fb ? fb->index : 0xff;
++	for (i = 0; i < num_planes; i++)
++		inst->vsi->dec.fb_fd[i] = 0;
+ 
+ 	mtk_vcodec_debug(inst, "+ FB y_fd=%llx c_fd=%llx BS fd=%llx",
+ 			 inst->vsi->dec.fb_fd[0], inst->vsi->dec.fb_fd[1],
+--- a/drivers/media/platform/mtk-vcodec-mt8167/vdec_drv_if.c
++++ b/drivers/media/platform/mtk-vcodec-mt8167/vdec_drv_if.c
+@@ -40,7 +40,11 @@
+ 	}
+ 
+ 	mtk_vdec_lock(ctx);
+-	mtk_vcodec_dec_clock_on(&ctx->dev->pm);
++	ret = mtk_vcodec_dec_clock_on(&ctx->dev->pm);
++	if (ret) {
++		mtk_vdec_unlock(ctx);
++		return ret;
++	}
+ 	ret = ctx->dec_if->init(ctx, &ctx->drv_handle);
+ 	mtk_vcodec_dec_clock_off(&ctx->dev->pm);
+ 	mtk_vdec_unlock(ctx);
+@@ -75,8 +79,12 @@
+ 
+ 	mtk_vdec_lock(ctx);
+ 
++	ret = mtk_vcodec_dec_clock_on(&ctx->dev->pm);
++	if (ret) {
++		mtk_vdec_unlock(ctx);
++		return ret;
++	}
+ 	mtk_vcodec_set_curr_ctx(ctx->dev, ctx);
+-	mtk_vcodec_dec_clock_on(&ctx->dev->pm);
+ 	enable_irq(ctx->dev->dec_irq);
+ 	ret = ctx->dec_if->decode(ctx->drv_handle, bs, fb, src_chg);
+ 	disable_irq(ctx->dev->dec_irq);
+@@ -121,9 +129,10 @@
+ 		return;
+ 
+ 	mtk_vdec_lock(ctx);
+-	mtk_vcodec_dec_clock_on(&ctx->dev->pm);
+-	ctx->dec_if->deinit(ctx->drv_handle);
+-	mtk_vcodec_dec_clock_off(&ctx->dev->pm);
++	if (!mtk_vcodec_dec_clock_on(&ctx->dev->pm)) {
++		ctx->dec_if->deinit(ctx->drv_handle);
++		mtk_vcodec_dec_clock_off(&ctx->dev->pm);
++	}
+ 	mtk_vdec_unlock(ctx);
+ 
+ 	ctx->drv_handle = 0;
+--- a/drivers/media/platform/mtk-vcodec-mt8167/vdec_vcu_if.c
++++ b/drivers/media/platform/mtk-vcodec-mt8167/vdec_vcu_if.c
+@@ -35,34 +35,6 @@
+ 	mtk_vcodec_debug(vcu, "- vcu_inst_addr = 0x%llx", vcu->inst_addr);
+ }
+ 
+-int get_mapped_fd(struct dma_buf *dmabuf)
+-{
+-	int target_fd;
+-	unsigned long rlim_cur;
+-	unsigned long irqs;
+-	struct task_struct *task = NULL;
+-	struct files_struct *f = NULL;
+-
+-	if (dmabuf == NULL || dmabuf->file == NULL)
+-		return 0;
+-
+-	vcu_get_task(&task, &f);
+-
+-	if (!lock_task_sighand(task, &irqs))
+-		return -EMFILE;
+-
+-	rlim_cur = task_rlimit(task, RLIMIT_NOFILE);
+-	unlock_task_sighand(task, &irqs);
+-
+-	target_fd = __alloc_fd(f, 0, rlim_cur, O_CLOEXEC);
+-
+-	get_file(dmabuf->file);
+-	__fd_install(f, target_fd, dmabuf->file);
+-
+-	pr_info("get_mapped_fd: %d", target_fd);
+-	return target_fd;
+-}
+-
+ /*
+  * This function runs in interrupt context and it means there's a IPI MSG
+  * from VCU.
+@@ -106,7 +78,11 @@
+ 			/* TEST: need to remove v4l2 code to do experiment.
+ 			 * It may be removed later
+ 			 */
+-			mtk_vcodec_dec_clock_on(&vcu->ctx->dev->pm);
++			ret = mtk_vcodec_dec_clock_on(&vcu->ctx->dev->pm);
++			if (ret) {
++				vcu->failure = ret;
++				break;
++			}
+ 			enable_irq(vcu->ctx->dev->dec_irq);
+ 			ret = 1;
+ 			break;
+--- a/drivers/media/platform/mtk-vcodec-mt8167/vdec_vcu_if.h
++++ b/drivers/media/platform/mtk-vcodec-mt8167/vdec_vcu_if.h
+@@ -95,5 +95,5 @@
+ int vcu_dec_ipi_handler(void *data, unsigned int len, void *priv);
+ int vcu_dec_set_param(struct vdec_vcu_inst *vcu, unsigned int id,
+ 		      void *param, unsigned int size);
+-int get_mapped_fd(struct dma_buf *dmabuf);
++
+ #endif
+--- a/drivers/media/platform/mtk-vpu/Makefile
++++ b/drivers/media/platform/mtk-vpu/Makefile
+@@ -1,5 +1,2 @@
+-mtk-vpu-y += mtk_vpu.o
+-mtk-vcu-y += mtk_vcu.o mtk_vcodec_mem.o
+-
+-obj-$(CONFIG_VIDEO_MEDIATEK_VPU) += mtk-vpu.o
+-obj-$(CONFIG_VIDEO_MEDIATEK_VPU) += mtk-vcu.o
++obj-y += mtk-vcu.o
++mtk-vcu-y := mtk_vcu.o mtk_vcodec_mem.o
+--- a/drivers/media/platform/mtk-vpu/mtk_vcodec_mem.c
++++ b/drivers/media/platform/mtk-vpu/mtk_vcodec_mem.c
+@@ -25,7 +25,6 @@
+ 		return NULL;
+ 	}
+ 
+-	vcu_queue->mem_ops = &vb2_dma_contig_memops;
+ 	vcu_queue->dev = dev;
+ 	vcu_queue->num_buffers = 0;
+ 	vcu_queue->map_buf = 0;
+@@ -45,7 +44,8 @@
+ 	if (vcu_queue->num_buffers != 0) {
+ 		for (buffer = 0; buffer < vcu_queue->num_buffers; buffer++) {
+ 			vcu_buffer = &vcu_queue->bufs[buffer];
+-			vcu_queue->mem_ops->put(vcu_buffer->mem_priv);
++			dma_free_coherent(vcu_queue->dev, vcu_buffer->size,
++					  vcu_buffer->mem_priv, vcu_buffer->dma);
+ 			vcu_queue->bufs[buffer].mem_priv = NULL;
+ 			vcu_queue->bufs[buffer].size = 0;
+ 		}
+@@ -58,49 +58,36 @@
+ void *mtk_vcu_get_buffer(struct mtk_vcu_queue *vcu_queue,
+ 	    struct mem_obj *mem_buff_data)
+ {
+-	void *cook, *dma_addr;
+-	struct mtk_vcu_mem *vcu_buffer;
+-	unsigned int buffers;
++	struct mtk_vcu_mem *buf;
++	void *ptr;
++	size_t len = mem_buff_data->len;
+ 
+-	buffers = vcu_queue->num_buffers;
+-	if (mem_buff_data->len > DEC_ALLOCATE_MAX_BUFFER_SIZE ||
+-		mem_buff_data->len == 0U || buffers >= DEC_MAX_BUFFER) {
+-		pr_err("Get buffer fail: buffer len = %ld num_buffers = %d !!\n",
+-			mem_buff_data->len, buffers);
++	if (!len || len > DEC_ALLOCATE_MAX_BUFFER_SIZE)
+ 		return ERR_PTR(-EINVAL);
++	mutex_lock(&vcu_queue->mmap_lock);
++	if (vcu_queue->num_buffers >= DEC_MAX_BUFFER) {
++		mutex_unlock(&vcu_queue->mmap_lock);
++		return ERR_PTR(-ENOSPC);
+ 	}
+-
+-	mutex_lock(&vcu_queue->mmap_lock);
+-	vcu_buffer = &vcu_queue->bufs[buffers];
+-	vcu_buffer->mem_priv = vcu_queue->mem_ops->alloc(vcu_queue->dev, 0,
+-		mem_buff_data->len, 0, 0);
+-	vcu_buffer->size = mem_buff_data->len;
+-	if (IS_ERR(vcu_buffer->mem_priv)) {
++	buf = &vcu_queue->bufs[vcu_queue->num_buffers];
++	ptr = dma_alloc_coherent(vcu_queue->dev, len, &buf->dma, GFP_KERNEL);
++	if (!ptr) {
+ 		mutex_unlock(&vcu_queue->mmap_lock);
+-		goto free;
++		return ERR_PTR(-ENOMEM);
+ 	}
+-
+-	cook = vcu_queue->mem_ops->vaddr(vcu_buffer->mem_priv);
+-	dma_addr = vcu_queue->mem_ops->cookie(vcu_buffer->mem_priv);
+-
+-	mem_buff_data->iova = *(dma_addr_t *)dma_addr;
+-	mem_buff_data->va = (unsigned long)cook;
++	buf->mem_priv = ptr;
++	buf->size = len;
++	mem_buff_data->iova = buf->dma;
++	mem_buff_data->va = (unsigned long)ptr;
+ 	vcu_queue->num_buffers++;
+ 	mutex_unlock(&vcu_queue->mmap_lock);
+-
+-	return vcu_buffer->mem_priv;
+-
+-free:
+-	vcu_queue->mem_ops->put(vcu_buffer->mem_priv);
+-
+-	return ERR_PTR(-ENOMEM);
++	return ptr;
+ }
+ 
+ int mtk_vcu_free_buffer(struct mtk_vcu_queue *vcu_queue,
+ 	    struct mem_obj *mem_buff_data)
+ {
+ 	struct mtk_vcu_mem *vcu_buffer;
+-	void *cook, *dma_addr;
+ 	unsigned int buffer, num_buffers, last_buffer;
+ 	int ret = -EINVAL;
+ 
+@@ -109,16 +96,14 @@
+ 	if (num_buffers != 0U) {
+ 		for (buffer = 0; buffer < num_buffers; buffer++) {
+ 			vcu_buffer = &vcu_queue->bufs[buffer];
+-			cook = vcu_queue->mem_ops->vaddr(vcu_buffer->mem_priv);
+-			dma_addr = vcu_queue->mem_ops->cookie(vcu_buffer->mem_priv);
+-
+-			if (mem_buff_data->va == (unsigned long)cook &&
+-				mem_buff_data->iova == *(dma_addr_t *)dma_addr &&
++			if (mem_buff_data->va == (unsigned long)vcu_buffer->mem_priv &&
++				mem_buff_data->iova == vcu_buffer->dma &&
+ 				mem_buff_data->len == vcu_buffer->size) {
+ 				pr_debug("Free buff = %d pa = %lx va = %llx, queue_num = %d\n",
+ 					buffer, mem_buff_data->iova, mem_buff_data->va,
+ 					num_buffers);
+-				vcu_queue->mem_ops->put(vcu_buffer->mem_priv);
++				dma_free_coherent(vcu_queue->dev, vcu_buffer->size,
++					  vcu_buffer->mem_priv, vcu_buffer->dma);
+ 				last_buffer = num_buffers - 1U;
+ 				if (last_buffer != buffer)
+ 					vcu_queue->bufs[buffer] =
+--- a/drivers/media/platform/mtk-vpu/mtk_vcodec_mem.h
++++ b/drivers/media/platform/mtk-vpu/mtk_vcodec_mem.h
+@@ -15,7 +15,7 @@
+ #ifndef MTK_VCODEC_MEM_H
+ #define MTK_VCODEC_MEM_H
+ 
+-#include <media/videobuf2-dma-contig.h>
++#include <linux/dma-mapping.h>
+ #include <uapi/linux/mtk_vcu_controls.h>
+ #include <linux/slab.h>
+ 
+@@ -25,11 +25,13 @@
+ /**
+  * struct mtk_vcu_mem - memory buffer allocated in kernel
+  *
+- * @mem_priv:	vb2_dc_buf
++ * @mem_priv:	CPU address
++ * @dma:	device address
+  * @size:	allocated buffer size
+  */
+ struct mtk_vcu_mem {
+ 	void *mem_priv;
++	dma_addr_t dma;
+ 	size_t size;
+ };
+ 
+@@ -40,16 +42,13 @@
+  * @mmap_lock:	the lock to protect allocated buffer
+  * @dev:	device
+  * @num_buffers:	allocated buffer number
+- * @mem_ops:	the file operation of memory allocated
+  * @bufs:	store the information of allocated buffers
+  */
+ struct mtk_vcu_queue {
+ 	void *vcu;
+-	struct vb2_alloc_ctx *alloc_ctx;
+ 	struct mutex mmap_lock;
+ 	struct device *dev;
+ 	unsigned int num_buffers;
+-	const struct vb2_mem_ops *mem_ops;
+ 	struct mtk_vcu_mem bufs[DEC_MAX_BUFFER];
+ 	int map_buf;
+ 	int map_type;
+--- a/drivers/media/platform/mtk-vpu/mtk_vcu.c
++++ b/drivers/media/platform/mtk-vpu/mtk_vcu.c
+@@ -186,8 +186,8 @@
+ /* Default vcu_mtkdev[0] handle vdec, vcu_mtkdev[1] handle mdp */
+ static struct mtk_vcu *vcu_mtkdev[MTK_VCU_NR_MAX];
+ 
+-static struct task_struct *vcud_task;
+-static struct files_struct *files;
++
++
+ 
+ /**
+  * struct vcu_mem - VCU memory information
+@@ -565,13 +565,6 @@
+ }
+ 
+ 
+-void vcu_get_task(struct task_struct **task, struct files_struct **f)
+-{
+-	pr_debug("mtk_vcu_get_task %p\n", vcud_task);
+-	*task = vcud_task;
+-	*f = files;
+-}
+-
+ static int vcu_ipi_handler(struct mtk_vcu *vcu, struct share_obj *rcv_obj)
+ {
+ 	struct vcu_ipi_desc *ipi_desc = vcu->ipi_desc;
+@@ -629,7 +622,7 @@
+ 	}
+ 
+ 	vcu->run.signaled = run->signaled;
+-	strncpy(vcu->run.fw_ver, run->fw_ver, VCU_FW_VER_LEN);
++	strscpy(vcu->run.fw_ver, run->fw_ver, VCU_FW_VER_LEN);
+ 	vcu->run.dec_capability = run->dec_capability;
+ 	vcu->run.enc_capability = run->enc_capability;
+ 
+@@ -644,19 +637,18 @@
+ 	int vcuid;
+ 	struct mtk_vcu_queue *vcu_queue;
+ 
+-	if (strcmp(current->comm, "camd") == 0)
+-		vcuid = MTK_VCU_CAMD;
+-	else if (strcmp(current->comm, "mdpd") == 0)
+-		vcuid = MTK_VCU_MDPD;
+-	else {
+-		vcud_task = current;
+-		files = vcud_task->files;
+-		vcuid = MTK_VCU_VPUD;
+-	}
++	/* Only the native VPUD service is supported on this board. */
++	if (!capable(CAP_SYS_RAWIO))
++		return -EPERM;
++	vcuid = MTK_VCU_VPUD;
++	if (!vcu_mtkdev[vcuid] || inode->i_cdev != vcu_mtkdev[vcuid]->vcu_cdev)
++		return -ENODEV;
+ 
+ 	vcu_mtkdev[vcuid]->vcuid = vcuid;
+ 
+ 	vcu_queue = mtk_vcu_dec_init(vcu_mtkdev[vcuid]->dev);
++	if (!vcu_queue)
++		return -ENOMEM;
+ 	vcu_queue->vcu = vcu_mtkdev[vcuid];
+ 	file->private_data = vcu_queue;
+ 
+@@ -776,11 +768,13 @@
+ 		while (length > 0) {
+ 			vma->vm_pgoff = iommu_iova_to_phys(vcu_dev->io_domain,
+ 						   pa_start + pos);
++			if (!vma->vm_pgoff)
++				return -EINVAL;
+ 			vma->vm_pgoff >>= PAGE_SHIFT;
+ 			if(!cache_mva)
+ 				vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
+ 			if (remap_pfn_range(vma, start, vma->vm_pgoff,
+-			    PAGE_SIZE, vma->vm_page_prot) == true)
++			    PAGE_SIZE, vma->vm_page_prot) != 0)
+ 				return -EAGAIN;
+ 
+ 			start += PAGE_SIZE;
+@@ -931,113 +925,12 @@
+ 	return ret;
+ }
+ 
+-#if IS_ENABLED(CONFIG_COMPAT)
+-static int compat_get_vpud_allocation_data(
+-				struct compat_mem_obj __user *data32,
+-				struct mem_obj __user *data)
+-{
+-	compat_ulong_t l;
+-	compat_u64 u;
+-	unsigned int err = 0;
+-
+-	err = get_user(l, &data32->iova);
+-	err |= put_user(l, &data->iova);
+-	err |= get_user(l, &data32->len);
+-	err |= put_user(l, &data->len);
+-	err |= get_user(u, &data32->va);
+-	err |= put_user(u, &data->va);
+-
+-	return (int)err;
+-}
+-
+-static int compat_put_vpud_allocation_data(
+-				struct compat_mem_obj __user *data32,
+-				struct mem_obj __user *data)
+-{
+-	compat_ulong_t l;
+-	compat_u64 u;
+-	unsigned int err = 0;
+-
+-	err = get_user(l, &data->iova);
+-	err |= put_user(l, &data32->iova);
+-	err |= get_user(l, &data->len);
+-	err |= put_user(l, &data32->len);
+-	err |= get_user(u, &data->va);
+-	err |= put_user(u, &data32->va);
+-
+-	return (int)err;
+-}
+-
+-static long mtk_vcu_unlocked_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+-{
+-	int err = 0;
+-	long ret = -1;
+-	struct share_obj __user *share_data32;
+-	struct compat_mem_obj __user *data32;
+-	struct mem_obj __user *data;
+-
+-	switch (cmd) {
+-	case COMPAT_VCUD_SET_OBJECT:
+-	case VCUD_GET_OBJECT:
+-	case VCUD_GET_LOG_OBJECT:
+-	case VCUD_SET_MMAP_TYPE:
+-		share_data32 = compat_ptr((uint32_t)arg);
+-		ret = file->f_op->unlocked_ioctl(file,
+-				cmd, (unsigned long)share_data32);
+-		break;
+-	case COMPAT_VCUD_MVA_ALLOCATION:
+-		data32 = compat_ptr((uint32_t)arg);
+-		data = compat_alloc_user_space(sizeof(struct mem_obj));
+-		if (data == NULL)
+-			return -EFAULT;
+-
+-		err = compat_get_vpud_allocation_data(data32, data);
+-		if (err != 0)
+-			return err;
+-		ret = file->f_op->unlocked_ioctl(file,
+-			(uint32_t)VCUD_MVA_ALLOCATION, (unsigned long)data);
+-
+-		err = compat_put_vpud_allocation_data(data32, data);
+-		if (err != 0)
+-			return err;
+-		break;
+-	case COMPAT_VCUD_MVA_FREE:
+-		data32 = compat_ptr((uint32_t)arg);
+-		data = compat_alloc_user_space(sizeof(struct mem_obj));
+-		if (data == NULL)
+-			return -EFAULT;
+-
+-		err = compat_get_vpud_allocation_data(data32, data);
+-		if (err != 0)
+-			return err;
+-		ret = file->f_op->unlocked_ioctl(file,
+-			(uint32_t)VCUD_MVA_FREE, (unsigned long)data);
+-
+-		err = compat_put_vpud_allocation_data(data32, data);
+-		if (err != 0)
+-			return err;
+-		break;
+-	case COMPAT_VCUD_CACHE_FLUSH_ALL:
+-		ret = file->f_op->unlocked_ioctl(file,
+-			(uint32_t)VCUD_CACHE_FLUSH_ALL, 0);
+-		break;
+-	default:
+-		pr_err("[VCU] Invalid cmd_number 0x%x.\n", cmd);
+-		break;
+-	}
+-	return ret;
+-}
+-#endif
+-
+ static const struct file_operations vcu_fops = {
+ 	.owner      = THIS_MODULE,
+ 	.unlocked_ioctl = mtk_vcu_unlocked_ioctl,
+ 	.open       = mtk_vcu_open,
+ 	.release    = mtk_vcu_release,
+ 	.mmap       = mtk_vcu_mmap,
+-#if IS_ENABLED(CONFIG_COMPAT)
+-	.compat_ioctl = mtk_vcu_unlocked_compat_ioctl,
+-#endif
+ };
+ 
+ static struct mtk_vpu_ops mtk_vcu_ops = {
+@@ -1070,6 +963,8 @@
+ 		dev_err(dev, "[VCU] failed to find mediatek,vcuid\n");
+ 		return ret;
+ 	}
++	if (vcuid != MTK_VCU_VPUD)
++		return -EINVAL;
+ 	vcu_mtkdev[vcuid] = vcu;
+ 	vcu_mtkdev[vcuid]->vdec_log_info = devm_kzalloc(dev,
+ 		sizeof(struct log_test_nofuse), GFP_KERNEL);
+@@ -1160,7 +1055,7 @@
+ 		goto err_add;
+ 	}
+ 
+-	vcu_mtkdev[vcuid]->vcu_class = class_create(THIS_MODULE, vcu_mtkdev[vcuid]->vcuname);
++	vcu_mtkdev[vcuid]->vcu_class = class_create(vcu_mtkdev[vcuid]->vcuname);
+ 	if (IS_ERR(vcu_mtkdev[vcuid]->vcu_class) == true) {
+ 		ret = (int)PTR_ERR(vcu_mtkdev[vcuid]->vcu_class);
+ 		dev_err(dev, "[VCU] class create fail (ret=%d)", ret);
+@@ -1200,7 +1095,7 @@
+ };
+ MODULE_DEVICE_TABLE(of, mtk_vcu_match);
+ 
+-static int mtk_vcu_remove(struct platform_device *pdev)
++static void mtk_vcu_remove(struct platform_device *pdev)
+ {
+ 	struct mtk_vcu *vcu = platform_get_drvdata(pdev);
+ 
+@@ -1208,14 +1103,12 @@
+ 		filp_close(vcu->file, NULL);
+ 		vcu->is_open = false;
+ 	}
+-	devm_kfree(&pdev->dev, vcu);
++	vcu_mtkdev[MTK_VCU_VPUD] = NULL;
+ 
+ 	device_destroy(vcu->vcu_class, vcu->vcu_devno);
+ 	class_destroy(vcu->vcu_class);
+ 	cdev_del(vcu->vcu_cdev);
+ 	unregister_chrdev_region(vcu->vcu_devno, 1);
+-
+-	return 0;
+ }
+ 
+ static struct platform_driver mtk_vcu_driver = {
+--- a/drivers/media/platform/mtk-vpu/mtk_vpu.h
++++ b/drivers/media/platform/mtk-vpu/mtk_vpu.h
+@@ -18,7 +18,7 @@
+ #include <linux/platform_device.h>
+ 
+ 
+-void vcu_get_task(struct task_struct **task, struct files_struct **f);
++
+ 
+ /**
+  * VPU (video processor unit) is a tiny processor controlling video hardware

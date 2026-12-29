@@ -1,0 +1,36 @@
+#!/bin/busybox sh
+[ "$$" = 1 ] || exit 2
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+umask 022
+hostname x08c
+mount -t tmpfs -o mode=755,size=24m tmpfs /run
+mount -t tmpfs -o mode=1777,size=64m tmpfs /tmp
+mkdir -p /dev/pts /dev/shm /run/lock /run/user
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=1777,size=32m tmpfs /dev/shm
+ln -s /proc/self/fd /dev/fd
+ln -s /proc/self/fd/0 /dev/stdin
+ln -s /proc/self/fd/1 /dev/stdout
+ln -s /proc/self/fd/2 /dev/stderr
+touch /run/utmp
+ip link set lo up
+echo "<4>X08C_ROOT arch=$(uname -m) pid=$$ alpine=$(cat /etc/alpine-release)" >/dev/kmsg
+# Restore wall time only if the PMIC has a plausible UTC timestamp.
+if [ -r /sys/class/rtc/rtc0/since_epoch ]; then
+ read -r rtc < /sys/class/rtc/rtc0/since_epoch
+ if [ "$rtc" -ge 1735689600 ] && [ "$rtc" -lt 2366841600 ]; then date -u -s "@$rtc"; fi
+fi
+if [ -e /x08/lastclock ]; then
+ read -r saved </x08/lastclock
+ if [ "$(date +%s)" -lt "$saved" ]; then date -u -s "@$saved"; fi
+fi
+[ ! -w /sys/class/graphics/fbcon/cursor_blink ] || echo 0 >/sys/class/graphics/fbcon/cursor_blink
+printf '\033[?25l\033[9;0]' >/dev/tty1
+if [ -x /x08/apps/pcm-route ] && [ -e /dev/snd/controlC0 ]; then
+ /x08/apps/pcm-route enable >/dev/null || echo "<4>X08C PCM path unavailable" >/dev/kmsg
+fi
+if [ -x /usr/bin/dbus-daemon ] && [ -s /etc/machine-id ]; then
+ mkdir -p /run/dbus
+ dbus-daemon --system --fork || echo "<4>X08C system D-Bus unavailable" >/dev/kmsg
+fi
+exec /sbin/init

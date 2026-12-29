@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-2.0
+/* X08C on the X04G MT8167 tree. Derived from Coral linux-mtk
+ * arch/arm64/boot/dts/mediatek/mt8167.dtsi, MediaTek and BayLibre, 2019.
+ * The Clark node stays disabled until the matching DDK builds and probes.
+ */
+&{/soc} {
+	mfg: clark@13000000 {
+		compatible = "mediatek,mt8167-clark";
+		reg = <0 0x13000000 0 0x80000>, <0 0x13ffe000 0 0x1000>;
+		interrupts = <0 185 8>;
+		interrupt-names = "RGX";
+		power-domains =  <&spm MT8167_POWER_DOMAIN_MFG>;
+		/*
+		 * The names slow_clk26m and bus_mainpll_d11 are legacy lookup
+		 * keys in Clark mtk_mfgsys.c. X08C firmware already runs both
+		 * non-glitch-free muxes for the MFG_ASYNC domain. Request their
+		 * existing parents (104 MHz and ~380 MHz), not Coral's defaults.
+		 */
+		clocks = <&topckgen CLK_TOP_MFG_MM_SEL>,
+			 <&topckgen CLK_TOP_AXI_MFG_IN_SEL>,
+			 <&topckgen CLK_TOP_SLOW_MFG_SEL>,
+			 <&topckgen CLK_TOP_RG_SLOW_MFG>,
+			 <&topckgen CLK_TOP_RG_AXI_MFG>,
+			 <&topckgen CLK_TOP_MFG_MM>,
+			 <&topckgen CLK_TOP_UNIVPLL_D12>,
+			 <&topckgen CLK_TOP_UNIVPLL_D24>,
+			 <&topckgen CLK_TOP_MMPLL380M>,
+			 <&topckgen CLK_TOP_CSW_MUX_MFG_SEL>;
+		clock-names = "mfg_mm_in_sel",
+			      "mfg_axi_in_sel",
+			      "mfg_slow_in_sel",
+			      "top_slow",
+			      "top_axi",
+			      "top_mm",
+			      "slow_clk26m",
+			      "bus_univpll_d24",
+			      "bus_mainpll_d11",
+			      "engine_csw_mux";
+		clock-frequency = <400000000>;
+		status = "disabled";
+	};
+
+	mfgcfg: mfgcfg@13ffe000 {
+		compatible = "mediatek,mt8167-mfgcfg", "syscon";
+		reg = <0 0x13ffe000 0 0x1000>;
+		#clock-cells = <1>;
+	};
+
+
+	mfg_async: mfgsys-async {
+		status = "disabled";
+		compatible = "mediatek,mt8167-mfg-async";
+		power-domains = <&spm MT8167_POWER_DOMAIN_MFG_ASYNC>;
+	};
+
+	mfg_2d: mfgsys-2d {
+		status = "disabled";
+		compatible = "mediatek,mt8167-mfg-2d";
+		power-domains = <&spm MT8167_POWER_DOMAIN_MFG_2D>;
+	};
+
+	vcu: vcu@16000000 {
+		compatible = "mediatek,mt8167-vcu";
+		mediatek,vcuid = <0>;
+		mediatek,vcuname = "vpu";
+		reg = <0 0x16000000 0 0x40000>,	/* VDEC_BASE */
+		      <0 0x15009000 0 0x1000>,	/* VENC_BASE */
+		      <0 0x19002000 0 0x1000>;	/* VENC_LT_BASE */
+		iommus = <&iommu M4U_PORT_HW_VDEC_MC_EXT>;
+	};
+
+	vcodec_dec: codec@16000000 {
+		compatible = "mediatek,mt8167-vcodec-dec";
+		reg = <0 0x16000000 0 0x100>,		/* VDEC_SYS */
+		      <0 0x16025000 0 0x1000>,		/* VDEC_MISC */
+		      <0 0x16020000 0 0x800>,		/* VDEC_LD */
+		      <0 0x16020800 0 0x800>,		/* VDEC_TOP */
+		      <0 0x16021000 0 0x1000>,		/* VDEC_CM */
+		      <0 0x16022000 0 0x1000>,		/* VDEC_AD */
+		      <0 0x16023000 0 0x1000>,		/* VDEC_AV */
+		      <0 0x16024000 0 0x1000>,		/* VDEC_PP */
+		      <0 0x16026800 0 0x800>,		/* VP8_VD */
+		      <0 0x16026000 0 0x800>,		/* VP6_VD */
+		      <0 0x16027800 0 0x800>,		/* VP8_VL */
+		      <0 0x16028000 0 0x400>,		/* HEVC_VD */
+		      <0 0x16028400 0 0x400>,		/* VP9_VD */
+		      <0 0x16030000 0 0x1000>;		/* IMAGE_RESZ */
+		interrupts = <0 184 8>;
+		mediatek,larb = <&larb2>;
+		iommus = <&iommu M4U_PORT_HW_VDEC_MC_EXT>,
+			 <&iommu M4U_PORT_HW_VDEC_PP_EXT>,
+			 <&iommu M4U_PORT_HW_VDEC_VLD_EXT>,
+			 <&iommu M4U_PORT_HW_VDEC_AVC_MV_EXT>,
+			 <&iommu M4U_PORT_HW_VDEC_PRED_RD_EXT>,
+			 <&iommu M4U_PORT_HW_VDEC_PRED_WR_EXT>,
+			 <&iommu M4U_PORT_HW_VDEC_PPWRAP_EXT>;
+		mediatek,vpu = <&vcu>;
+		power-domains = <&spm MT8167_POWER_DOMAIN_VDEC>;
+		clocks = <&topckgen CLK_TOP_VDEC_MM_SEL>,
+		      <&topckgen CLK_TOP_UNIVPLL_D4>;
+		clock-names = "vdec_sel",
+		      "normal";
+	};
+};

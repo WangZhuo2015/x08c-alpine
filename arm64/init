@@ -1,0 +1,70 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+b=/bin/busybox
+$b mount -t devtmpfs devtmpfs /dev
+$b mount -t proc proc /proc
+$b mount -t sysfs sysfs /sys
+$b --install -s /bin
+tag=$(cat /etc/x08-probe-id)
+log() { echo "<3>X08C64 $*" >/dev/kmsg; }
+log "$tag arch=$(uname -m) alpine=$(cat /etc/alpine-release) boot=$(cat /proc/sys/kernel/random/boot_id)"
+case "$(tr -d '\000' </proc/device-tree/model)" in
+ linux,dummy-virt) echo "X08C64 $tag arch=$(uname -m)"; poweroff -f ;;
+ 'Redmi X08C') ;;
+ *) reboot -f ;;
+esac
+fail() {
+ log "failure $*"
+ mount -t debugfs debugfs /sys/kernel/debug
+ if [ -f /sys/kernel/debug/devices_deferred ]; then
+  while read -r line; do log "deferred $line"; done </sys/kernel/debug/devices_deferred
+ fi
+ sync; sleep 6; reboot -f
+ exit 1
+}
+usb() (
+ set -e
+ mount -t configfs configfs /sys/kernel/config
+ g=/sys/kernel/config/usb_gadget/x08c
+ mkdir "$g"
+ cd "$g"
+ echo 0x1d6b >idVendor
+ echo 0x0104 >idProduct
+ mkdir -p strings/0x409 configs/c.1/strings/0x409 functions/acm.gs0
+ echo X08C >strings/0x409/manufacturer
+ echo "X08C Alpine aarch64 $tag" >strings/0x409/product
+ echo "$tag" >strings/0x409/serialnumber
+ echo "Alpine Linux console" >configs/c.1/strings/0x409/configuration
+ ln -s "$g/functions/acm.gs0" configs/c.1/acm.gs0
+ for u in /sys/class/udc/*; do
+  [ -e "$u" ] || continue
+  echo "${u##*/}" >UDC && exit 0
+ done
+ exit 1
+)
+for i in $(seq 1 12); do
+ [ -e /sys/class/udc/*/uevent ] && [ -b /dev/mmcblk0p20 ] && break
+ sleep 1
+done
+usb && log usb-ready || log usb-unavailable
+log "storage=$(ls /sys/block) fb=$(ls /sys/class/graphics) udc=$(ls /sys/class/udc)"
+mkdir -p /disk /newroot
+dev=/dev/mmcblk0p20
+grep -qx PARTNAME=system_a /sys/class/block/mmcblk0p20/uevent || fail 'missing system_a'
+volume || fail 'unexpected disk layout'
+dev=/dev/dm-0
+[ "$(cat /sys/block/dm-0/size)" = 14908416 ] || fail 'volume size'
+log "mapped $(cat /sys/block/dm-0/size) sectors"
+mount -t ext4 -o rw,noatime "$dev" /disk || fail mount
+if [ -x /disk/x08c64/x08/start ]; then
+ mount --bind /disk/x08c64 /newroot || fail bind
+ umount /disk || fail parent
+elif [ -x /disk/x08/start ] && [ -f /disk/x08/arm64 ]; then
+ mount --move /disk /newroot || fail root
+else
+ fail root
+fi
+for dir in sys proc dev; do
+ mount --move /$dir /newroot/$dir || exit 1
+done
+exec /bin/busybox switch_root /newroot /x08/start

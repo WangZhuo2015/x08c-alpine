@@ -1,0 +1,401 @@
+diff -ruN orig/drivers/misc/mediatek/Makefile wlan/drivers/misc/mediatek/Makefile
+--- orig/drivers/misc/mediatek/Makefile	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/Makefile	2026-12-26 00:24:53
+@@ -230,4 +230,5 @@
+ #obj-$(CONFIG_MTK_ICCS_SUPPORT)+= iccs/
+ #obj-$(CONFIG_MACH_MT8167) += xo/
+ #obj-$(CONFIG_MTK_MD_DIRECT_TETHERING_SUPPORT)	+= pkt_track/
+-#obj-y += eeprom/
+\ No newline at end of file
++#obj-y += eeprom/
++subdir-ccflags-y += -include $(srctree)/drivers/misc/mediatek/x08-compat.h
+diff -ruN orig/drivers/misc/mediatek/btif/common/mtk_btif.c wlan/drivers/misc/mediatek/btif/common/mtk_btif.c
+--- orig/drivers/misc/mediatek/btif/common/mtk_btif.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/btif/common/mtk_btif.c	2026-12-26 00:24:53
+@@ -159,8 +159,8 @@
+ /*-----------BTIF setting--------------*/
+ struct _mtk_btif_setting_ g_btif_setting[BTIF_PORT_NR] = {
+ 	{
+-	 .tx_mode = BTIF_TX_MODE,
+-	 .rx_mode = BTIF_RX_MODE,
++	 .tx_mode = BTIF_MODE_PIO,
++	 .rx_mode = BTIF_MODE_PIO,
+ 	 .rx_type = BTIF_RX_BTM_CTX,
+ 	 .tx_type = BTIF_TX_CTX,
+ 	 },
+@@ -1186,11 +1186,7 @@
+ 	unsigned int index = 0;
+ 	struct _mtk_btif_ *p_btif = &(g_btif[index]);
+ 
+-	/* Although we use coherent DMA, we still need to flush cache. */
+-	/* However, btif cannot invoke cache API directly because btif is KO. */
+-	/* We unmap dma buffer to resolve this problem */
+-	dma_unmap_single(p_btif->private_data, p_dma_info->p_vfifo->phy_addr,
+-			p_dma_info->p_vfifo->vfifo_size, DMA_FROM_DEVICE);
++	/* This buffer remains coherent and mapped for the lifetime of the FIFO. */
+ 
+ 	btif_bbs_write(&(p_btif->btif_buf), p_buf, buf_len);
+ /*save DMA Rx packet here*/
+@@ -3393,9 +3389,12 @@
+ 		BTIF_ERR_FUNC("BTIF pdriver_create_file failed, ret(%d)\n",
+ 				i_ret);
+ 
+-	/* we keep waiting because KE happens if probe function is not called. */
+-	while (btif_probed == 0)
+-		msleep(500);
++	/* Synchronous probe only. A missing or deferred device must not block init. */
++	if (!btif_probed) {
++		driver_remove_file(&mtk_btif_dev_drv.driver, &driver_attr_flag);
++		platform_driver_unregister(&mtk_btif_dev_drv);
++		return -ENODEV;
++	}
+ 
+ /*SW init*/
+ 	for (index = 0; index < BTIF_PORT_NR; index++) {
+diff -ruN orig/drivers/misc/mediatek/connectivity/common/common_detect/wmt_detect.c wlan/drivers/misc/mediatek/connectivity/common/common_detect/wmt_detect.c
+--- orig/drivers/misc/mediatek/connectivity/common/common_detect/wmt_detect.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/common/common_detect/wmt_detect.c	2026-12-26 00:24:53
+@@ -272,11 +272,6 @@
+ 	}
+ 	return 0;
+ }
+-ENUM_WMT_CHIP_TYPE wmt_detect_get_chip_type(void)
+-{
+-	return g_chip_type;
+-}
+-EXPORT_SYMBOL(wmt_detect_get_chip_type);
+ 
+ #ifdef MTK_WCN_COMBO_CHIP_SUPPORT
+ static const struct of_device_id wmt_detect_match[] = {
+diff -ruN orig/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.c wlan/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.c
+--- orig/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.c	2026-12-26 00:24:53
+@@ -277,8 +277,7 @@
+ 	gpio_ctrl_info.pinctrl_info = devm_pinctrl_get(&pdev->dev);
+ 	if (gpio_ctrl_info.pinctrl_info) {
+ 		for (i = 0; i < GPIO_PIN_ID_MAX; i++) {
+-			gpio_ctrl_info.gpio_ctrl_state[i].gpio_num = of_get_named_gpio(node,
+-					gpio_pin_name[i], 0);
++			gpio_ctrl_info.gpio_ctrl_state[i].gpio_num = DEFAULT_PIN_ID /* no discrete combo GPIOs on integrated MT8167 */;
+ 			if (gpio_ctrl_info.gpio_ctrl_state[i].gpio_num < 0)
+ 				gpio_ctrl_info.gpio_ctrl_state[i].gpio_num = DEFAULT_PIN_ID;
+ 			if (gpio_ctrl_info.gpio_ctrl_state[i].gpio_num != DEFAULT_PIN_ID) {
+diff -ruN orig/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.h wlan/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.h
+--- orig/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.h	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/common/common_detect/wmt_gpio.h	2026-12-26 00:24:53
+@@ -16,7 +16,7 @@
+ #define _WMT_GPIO_H_
+ 
+ #include <linux/of.h>
+-#include <linux/of_gpio.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/pinctrl/consumer.h>
+ #include <linux/pinctrl/pinctrl.h>
+ #include <linux/gpio.h>
+diff -ruN orig/drivers/misc/mediatek/connectivity/common/common_main/linux/hif_sdio.c wlan/drivers/misc/mediatek/connectivity/common/common_main/linux/hif_sdio.c
+--- orig/drivers/misc/mediatek/connectivity/common/common_main/linux/hif_sdio.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/common/common_main/linux/hif_sdio.c	2026-12-26 00:24:53
+@@ -92,7 +92,7 @@
+ 	struct pinctrl *pinctrl_info;
+ 	GPIO_CTRL_STATE gpio_ctrl_state[GPIO_PIN_ID_MAX];
+ } GPIO_CTRL_INFO, *P_GPIO_CTRL_INFO;
+-GPIO_CTRL_INFO gpio_ctrl_info;
++extern GPIO_CTRL_INFO gpio_ctrl_info;
+ 
+ /* #include "hif_sdio_chrdev.h" */
+ 
+diff -ruN orig/drivers/misc/mediatek/connectivity/common/common_main/mt8167/mtk_wcn_consys_hw.c wlan/drivers/misc/mediatek/connectivity/common/common_main/mt8167/mtk_wcn_consys_hw.c
+--- orig/drivers/misc/mediatek/connectivity/common/common_main/mt8167/mtk_wcn_consys_hw.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/common/common_main/mt8167/mtk_wcn_consys_hw.c	2026-12-26 00:32:22
+@@ -348,7 +348,22 @@
+ 	}
+ #endif /* !defined(CONFIG_MTK_LEGACY) */
+ 
++	/* Establish reset and power-off before the first WMT request. */
++	if (of_machine_is_compatible("xiaomi,x08c")) {
++		ret = reset_control_assert(rstc);
++		if (ret)
++			goto disable_pm;
++		ret = pm_runtime_resume_and_get(&pdev->dev);
++		if (ret < 0)
++			goto disable_pm;
++		ret = pm_runtime_put_sync_suspend(&pdev->dev);
++		if (ret < 0)
++			goto disable_pm;
++	}
+ 	return 0;
++disable_pm:
++	pm_runtime_disable(&pdev->dev);
++	return ret;
+ }
+ 
+ static void mtk_wmt_remove(struct platform_device *pdev)
+diff -ruN orig/drivers/misc/mediatek/connectivity/wlan/gen2/Makefile wlan/drivers/misc/mediatek/connectivity/wlan/gen2/Makefile
+--- orig/drivers/misc/mediatek/connectivity/wlan/gen2/Makefile	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/wlan/gen2/Makefile	2026-12-26 00:24:53
+@@ -156,7 +156,7 @@
+ 			$(OS_DIR)gl_cfg80211.o \
+ 			$(OS_DIR)gl_vendor.o \
+ 			$(OS_DIR)platform.o		\
+-			$(OS_DIR)gl_proc.o
++			$(empty)
+ 
+ MGMT_OBJS := $(MGMT_DIR)ais_fsm.o \
+ 			 $(MGMT_DIR)aaa_fsm.o \
+diff -ruN orig/drivers/misc/mediatek/connectivity/wlan/gen2/include/config.h wlan/drivers/misc/mediatek/connectivity/wlan/gen2/include/config.h
+--- orig/drivers/misc/mediatek/connectivity/wlan/gen2/include/config.h	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/wlan/gen2/include/config.h	2026-12-26 00:24:53
+@@ -801,7 +801,7 @@
+  */
+ 
+ #define CFG_SUPPORT_THERMO_THROTTLING       1
+-#define WLAN_INCLUDE_PROC                   1
++/* Legacy vendor proc interface is not used. */
+ 
+ #define CFG_SUPPORT_DETECT_SECURITY_MODE_CHANGE 1
+ /*------------------------------------------------------------------------------
+diff -ruN orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_init.c wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_init.c
+--- orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_init.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_init.c	2026-12-26 00:24:53
+@@ -242,19 +242,76 @@
+ static SUB_MODULE_HANDLER rSubModHandler[SUB_MODULE_NUM] = { {NULL} };
+ #endif
+ 
++static int x08_add_key(struct wiphy *wiphy,
++		     struct wireless_dev *wdev, int link_id,
++		     u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_add_key(wiphy,wdev->netdev,link_id,key_index,pairwise,mac_addr,params);
++}
++
++static int x08_get_key(struct wiphy *wiphy,
++		     struct wireless_dev *wdev, int link_id,
++		     u8 key_index,
++		     bool pairwise,
++		     const u8 *mac_addr, void *cookie, void (*callback) (void *cookie, struct key_params *)
++)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_get_key(wiphy,wdev->netdev,link_id,key_index,pairwise,mac_addr,cookie,callback);
++}
++
++static int x08_del_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_del_key(wiphy,wdev->netdev,link_id,key_index,pairwise,mac_addr);
++}
++
++static int x08_set_default_mgmt_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_set_default_mgmt_key(wiphy,wdev->netdev,link_id,key_index);
++}
++
++static int x08_get_station(struct wiphy *wiphy, struct wireless_dev *wdev, const u8 *mac, struct station_info *sinfo)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_get_station(wiphy,wdev->netdev,mac,sinfo);
++}
++
++static int x08_add_station(struct wiphy *wiphy, struct wireless_dev *wdev,
++				const u8 *mac, struct station_parameters *params)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_add_station(wiphy,wdev->netdev,mac,params);
++}
++
++static int x08_change_station(struct wiphy *wiphy, struct wireless_dev *wdev,
++				const u8 *mac, struct station_parameters *params)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_change_station(wiphy,wdev->netdev,mac,params);
++}
++
++static int x08_del_station(struct wiphy *wiphy, struct wireless_dev *wdev, struct station_del_parameters *params)
++{
++ if (!wdev || !wdev->netdev) return -ENODEV;
++ return mtk_cfg80211_del_station(wiphy,wdev->netdev,params);
++}
++
+ static struct cfg80211_ops mtk_wlan_ops = {
+ 	.suspend = mtk_cfg80211_suspend,
+ 	.resume	= mtk_cfg80211_resume,
+ 	.change_virtual_intf = mtk_cfg80211_change_iface,
+-	.add_key = mtk_cfg80211_add_key,
+-	.get_key = mtk_cfg80211_get_key,
+-	.del_key = mtk_cfg80211_del_key,
++	.add_key = x08_add_key,
++	.get_key = x08_get_key,
++	.del_key = x08_del_key,
+ 	.set_default_key = mtk_cfg80211_set_default_key,
+-	.set_default_mgmt_key = mtk_cfg80211_set_default_mgmt_key,
+-	.get_station = mtk_cfg80211_get_station,
+-	.change_station = mtk_cfg80211_change_station,
+-	.add_station = mtk_cfg80211_add_station,
+-	.del_station = mtk_cfg80211_del_station,
++	.set_default_mgmt_key = x08_set_default_mgmt_key,
++	.get_station = x08_get_station,
++	.change_station = x08_change_station,
++	.add_station = x08_add_station,
++	.del_station = x08_del_station,
+ 	.scan = mtk_cfg80211_scan,
+ 	.connect = mtk_cfg80211_connect,
+ 	.disconnect = mtk_cfg80211_disconnect,
+@@ -266,9 +323,9 @@
+ 	.flush_pmksa = mtk_cfg80211_flush_pmksa,
+ 	.assoc = mtk_cfg80211_assoc,
+ 	/* Action Frame TX/RX */
+-	.remain_on_channel = mtk_cfg80211_remain_on_channel,
+-	.cancel_remain_on_channel = mtk_cfg80211_cancel_remain_on_channel,
+-	.mgmt_tx = mtk_cfg80211_mgmt_tx,
++
++
++
+ /* .mgmt_tx_cancel_wait        = mtk_cfg80211_mgmt_tx_cancel_wait, */
+ 	.update_mgmt_frame_registrations = mtk_cfg80211_mgmt_frame_register,
+ #ifdef CONFIG_NL80211_TESTMODE
+@@ -2666,13 +2723,6 @@
+ 		}
+ #endif /* WLAN_INCLUDE_PROC */
+ 
+-#ifdef FW_CFG_SUPPORT
+-		i4Status = cfgCreateProcEntry(prGlueInfo);
+-		if (i4Status < 0) {
+-			DBGLOG(INIT, ERROR, "fw cfg proc failed\n");
+-			break;
+-		}
+-#endif
+ #if CFG_ENABLE_BT_OVER_WIFI
+ 		prGlueInfo->rBowInfo.fgIsNetRegistered = FALSE;
+ 		prGlueInfo->rBowInfo.fgIsRegistered = FALSE;
+@@ -2836,11 +2886,8 @@
+ 
+ 	kalPerMonDestroy(prGlueInfo);
+ 	/* 4 <3> Remove /proc filesystem. */
+-#ifdef FW_CFG_SUPPORT
+-	cfgRemoveProcEntry();
+-#endif
+ #ifdef WLAN_INCLUDE_PROC
+-	procRemoveProcfs();
++	
+ #endif /* WLAN_INCLUDE_PROC */
+ 
+ #if CFG_ENABLE_WIFI_DIRECT
+@@ -3007,7 +3054,7 @@
+ 
+ 	/* memory pre-allocation */
+ 	kalInitIOBuffer();
+-	procInitFs();
++	
+ 	createWirelessDevice();
+ 	if (gprWdev)
+ 		glP2pCreateWirelessDevice((P_GLUE_INFO_T) wiphy_priv(gprWdev->wiphy));
+@@ -3063,7 +3110,7 @@
+ 	kalUninitIOBuffer();
+ 
+ 	DBGLOG(INIT, INFO, "exitWlan\n");
+-	procUninitProcFs();
++	
+ 
+ }				/* end of exitWlan() */
+ 
+diff -ruN orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p.c wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p.c
+--- orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p.c	2026-12-26 00:24:53
+@@ -56,38 +56,7 @@
+ */
+ 
+ #if CFG_ENABLE_WIFI_DIRECT_CFG_80211
+-static struct cfg80211_ops mtk_p2p_ops = {
+-	.change_virtual_intf = mtk_p2p_cfg80211_change_iface,	/* 1st */
+-	.change_bss = mtk_p2p_cfg80211_change_bss,
+-	.scan = mtk_p2p_cfg80211_scan,
+-	.remain_on_channel = mtk_p2p_cfg80211_remain_on_channel,
+-	.cancel_remain_on_channel = mtk_p2p_cfg80211_cancel_remain_on_channel,
+-	.mgmt_tx = mtk_p2p_cfg80211_mgmt_tx,
+-	.connect = mtk_p2p_cfg80211_connect,
+-	.disconnect = mtk_p2p_cfg80211_disconnect,
+-	.deauth = mtk_p2p_cfg80211_deauth,
+-	.disassoc = mtk_p2p_cfg80211_disassoc,
+-	.start_ap = mtk_p2p_cfg80211_start_ap,
+-	.change_beacon = mtk_p2p_cfg80211_change_beacon,
+-	.stop_ap = mtk_p2p_cfg80211_stop_ap,
+-	.set_wiphy_params = mtk_p2p_cfg80211_set_wiphy_params,
+-	.del_station = mtk_p2p_cfg80211_del_station,
+-	.set_monitor_channel = mtk_p2p_cfg80211_set_channel,
+-	.set_bitrate_mask = mtk_p2p_cfg80211_set_bitrate_mask,
+-	.update_mgmt_frame_registrations = mtk_p2p_cfg80211_mgmt_frame_register,
+-	.get_station = mtk_p2p_cfg80211_get_station,
+-	.add_key = mtk_p2p_cfg80211_add_key,
+-	.get_key = mtk_p2p_cfg80211_get_key,
+-	.del_key = mtk_p2p_cfg80211_del_key,
+-	.set_default_key = mtk_p2p_cfg80211_set_default_key,
+-	.join_ibss = mtk_p2p_cfg80211_join_ibss,
+-	.leave_ibss = mtk_p2p_cfg80211_leave_ibss,
+-	.set_tx_power = mtk_p2p_cfg80211_set_txpower,
+-	.get_tx_power = mtk_p2p_cfg80211_get_txpower,
+-	.set_power_mgmt = mtk_p2p_cfg80211_set_power_mgmt,
+-#ifdef CONFIG_NL80211_TESTMODE
+-	.testmode_cmd = mtk_p2p_cfg80211_testmode_cmd,
+-#endif
++static struct cfg80211_ops mtk_p2p_ops = { /* Station-only on X08C. */
+ };
+ 
+ static const struct wiphy_vendor_command mtk_p2p_vendor_ops[] = {
+diff -ruN orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p_kal.c wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p_kal.c
+--- orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p_kal.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/gl_p2p_kal.c	2026-12-26 00:24:53
+@@ -1093,12 +1093,12 @@
+ 			rStationInfo.assoc_req_ies = prCliStaRec->pucAssocReqIe;
+ 			rStationInfo.assoc_req_ies_len = prCliStaRec->u2AssocReqIeLen;
+ 
+-			cfg80211_new_sta(prGlueInfo->prP2PInfo->prDevHandler,	/* struct net_device * dev, */
++			cfg80211_new_sta(prGlueInfo->prP2PInfo->prDevHandler->ieee80211_ptr,	/* struct net_device * dev, */
+ 					 prCliStaRec->aucMacAddr, &rStationInfo, GFP_KERNEL);
+ 		} else {
+ 			++prP2pGlueInfo->i4Generation;
+ 
+-			cfg80211_del_sta(prGlueInfo->prP2PInfo->prDevHandler,	/* struct net_device * dev, */
++			cfg80211_del_sta(prGlueInfo->prP2PInfo->prDevHandler->ieee80211_ptr,	/* struct net_device * dev, */
+ 					 prCliStaRec->aucMacAddr, GFP_KERNEL);
+ 		}
+ 
+diff -ruN orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/platform.c wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/platform.c
+--- orig/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/platform.c	2026-06-02 04:05:04
++++ wlan/drivers/misc/mediatek/connectivity/wlan/gen2/os/linux/platform.c	2026-12-26 00:37:00
+@@ -38,7 +38,7 @@
+ *                              C O N S T A N T S
+ ********************************************************************************
+ */
+-#define WIFI_NVRAM_FILE_NAME   "/data/nvram/APCFG/APRDEB/WIFI"
++#define WIFI_NVRAM_FILE_NAME   "mediatek/x08c-wifi.bin"
+ #define WIFI_NVRAM_CUSTOM_NAME "/data/nvram/APCFG/APRDEB/WIFI_CUSTOM"
+ #if CFG_SUPPORT_FIXED_MAC
+ #define WIFI_FIXED_MAC_FILE_NAME "/etc/WIFI_MAC"
+@@ -349,7 +349,7 @@
+     const struct firmware *fw;
+     int ret = 0;
+ 
+-    ret = request_firmware(&fw, filename, NULL);
++    ret = request_firmware_direct(&fw, filename, NULL);
+     if (ret) {
+         pr_info("[MT6620][nvram_read] : request_firmware failed (%d)\n", ret);
+         return -EIO;
+diff -ruN orig/drivers/misc/mediatek/x08-compat.h wlan/drivers/misc/mediatek/x08-compat.h
+--- orig/drivers/misc/mediatek/x08-compat.h	1970-01-01 08:00:00
++++ wlan/drivers/misc/mediatek/x08-compat.h	2026-12-26 00:24:53
+@@ -0,0 +1,13 @@
++/* Preserve fixed-width field copy and zero padding in this legacy driver. */
++#ifndef X08C_CONSYS_COMPAT
++#define X08C_CONSYS_COMPAT
++#include <linux/string.h>
++static inline char *x08c_fixed_copy(char *d, const char *s, size_t n)
++{
++ size_t len = strnlen(s, n);
++ memcpy(d, s, len);
++ if (len<n) memset(d+len, 0, n-len);
++ return d;
++}
++#define strncpy(d,s,n) x08c_fixed_copy((char *)(d),(const char *)(s),(n))
++#endif

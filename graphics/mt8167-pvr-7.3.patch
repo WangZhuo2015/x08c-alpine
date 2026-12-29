@@ -1,0 +1,2152 @@
+--- a/drivers/gpu/x08/Makefile
++++ b/drivers/gpu/x08/Makefile
+@@ -1,4 +1,4 @@
+-include drivers/misc/mediatek/gpu/gpu_rgx/m1.11_5516664/pvrsrvkm.mk
++include $(src)/pvrsrvkm.mk
+ 
+ obj-y += pvrsrvkm.o
+ 
+--- a/drivers/gpu/x08/cache_km.c
++++ b/drivers/gpu/x08/cache_km.c
+@@ -1451,7 +1451,7 @@
+ 	}
+ 	else if (mm)
+ 	{
+-		down_read(&mm->mmap_sem);
++		mmap_read_lock(mm);
+ 
+ 		vma = find_vma(mm, (unsigned long)(uintptr_t)pvAddr);
+ 		if (!vma ||
+@@ -1476,7 +1476,7 @@
+ 			pvAddr = NULL;
+ 		}
+ 
+-		up_read(&mm->mmap_sem);
++		mmap_read_unlock(mm);
+ 	}
+ 	else
+ 	{
+--- a/drivers/gpu/x08/htbuffer.c
++++ b/drivers/gpu/x08/htbuffer.c
+@@ -45,7 +45,7 @@
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */ /**************************************************************************/
+ 
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #include "htbuffer.h"
+ //#include "allocmem.h"
+ #include "osfunc.h"
+--- a/drivers/gpu/x08/km_apphint.c
++++ b/drivers/gpu/x08/km_apphint.c
+@@ -46,7 +46,7 @@
+ #include <linux/moduleparam.h>
+ #include <linux/workqueue.h>
+ #include <linux/string.h>
+-#include <stdbool.h>
++#include <linux/types.h>
+ 
+ /* Common and SO layer */
+ #include "img_defs.h"
+@@ -73,7 +73,7 @@
+ #include "km_apphint.h"
+ 
+ #if defined(PDUMP)
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #include "pdump_km.h"
+ #endif
+ 
+@@ -566,7 +566,7 @@
+ 			goto err_exit;
+ 		}
+ 
+-		strlcpy(value->STRING, string, len);
++		strscpy(value->STRING, string, len);
+ 		break;
+ 	}
+ 	default:
+@@ -754,10 +754,10 @@
+ 	int result;
+ 
+ 	/* need to discard const in case of string comparison */
+-	result = strlcpy(val_copy, val, APPHINT_BUFFER_SIZE);
++	result = strscpy(val_copy, val, APPHINT_BUFFER_SIZE);
+ 
+ 	get_apphint_id_from_action_addr(kp->arg, &id);
+-	if (result < APPHINT_BUFFER_SIZE) {
++	if (result >= 0) {
+ 		result = apphint_read(val_copy, result, id, &value);
+ 		if (result >= 0) {
+ 			((struct apphint_action *)kp->arg)->stored = value;
+@@ -1326,7 +1326,7 @@
+ {
+ 	int error = -ERANGE;
+ 	if (ue < APPHINT_ID_MAX && apphint.val[ue].stored.STRING) {
+-		if (strlcpy(pBuffer, apphint.val[ue].stored.STRING, size) < size) {
++		if (strscpy(pBuffer, apphint.val[ue].stored.STRING, size) >= 0) {
+ 			error = 0;
+ 		}
+ 	}
+--- a/drivers/gpu/x08/lists.h
++++ b/drivers/gpu/x08/lists.h
+@@ -46,7 +46,7 @@
+ 
+ /* instruct QAC to ignore warnings about the following custom formatted macros */
+ /* PRQA S 0881,3410 ++ */
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #include "img_types.h"
+ #include "device.h"
+ #include "power.h"
+--- a/drivers/gpu/x08/mtk_mfgsys.c
++++ b/drivers/gpu/x08/mtk_mfgsys.c
+@@ -60,7 +60,7 @@
+ static IMG_BOOL g_bDeviceInit;
+ 
+ static IMG_BOOL g_bUnsync;
+-static IMG_UINT32 g_ui32_unsync_freq_id;
++
+ static IMG_BOOL bCoreinitSucceeded;
+ 
+ static struct platform_device *sPVRLDMDev;
+@@ -128,21 +128,6 @@
+ 	}
+ 	return NULL;
+ }
+-
+-#define MTKCLK_prepare_enable(clk)								\
+-	do {											\
+-		if (clk) {									\
+-			if (clk_prepare_enable(clk))						\
+-				pr_debug("PVR_K: clk_prepare_enable failed when enabling " #clk);\
+-		}										\
+-	} while (0)
+-
+-#define MTKCLK_disable_unprepare(clk)			\
+-	do {						\
+-		if (clk)				\
+-			clk_disable_unprepare(clk);	\
+-	} while (0)
+-
+ 
+ static void mtk_mfg_set_clock_gating(void __iomem *reg)
+ {
+@@ -178,9 +163,9 @@
+ static void mtk_mfg_disable_hw_apm(void) {};
+ #endif /* MTK_USE_HW_APM */
+ 
+-static void mtk_mfg_enable_clock(void)
+-{
+-	int i;
++static int mtk_mfg_enable_clock(void)
++{
++	int i, ret;
+ 	struct mtk_mfg_base *mfg_base = GET_MTK_MFG_BASE(sPVRLDMDev);
+ 
+ 	/*
+@@ -190,19 +175,39 @@
+ 	*/
+ 	pm_stay_awake(&mfg_base->mfg_async_pdev->dev);
+ 
+-	/* Resume mfg power domain */
+-	pm_runtime_get_sync(&mfg_base->mfg_async_pdev->dev);
+-	pm_runtime_get_sync(&mfg_base->mfg_2d_pdev->dev);
++	ret = pm_runtime_resume_and_get(&mfg_base->mfg_async_pdev->dev);
++	if (ret < 0)
++		goto relax;
++	ret = pm_runtime_resume_and_get(&mfg_base->mfg_2d_pdev->dev);
++	if (ret < 0)
++		goto put_async;
+ #if !defined(MTK_USE_HW_APM)
+-	pm_runtime_get_sync(&mfg_base->pdev->dev);
+-#endif
+-
+-	/* Prepare and enable mfg top clock */
+-	for (i = 0; i < MAX_TOP_MFG_CLK; i++)
+-		MTKCLK_prepare_enable(mfg_base->top_clk[i]);
+-
+-	/* Enable(un-gated) mfg clock */
++	ret = pm_runtime_resume_and_get(&mfg_base->pdev->dev);
++	if (ret < 0)
++		goto put_2d;
++#endif
++	for (i = 0; i < MAX_TOP_MFG_CLK; i++) {
++		ret = clk_prepare_enable(mfg_base->top_clk[i]);
++		if (ret)
++			goto rollback;
++	}
+ 	mtk_mfg_clr_clock_gating(mfg_base->reg_base);
++	return 0;
++
++rollback:
++	while (i > 0)
++		clk_disable_unprepare(mfg_base->top_clk[--i]);
++#if !defined(MTK_USE_HW_APM)
++	pm_runtime_put_sync(&mfg_base->pdev->dev);
++put_2d:
++#endif
++	pm_runtime_put_sync(&mfg_base->mfg_2d_pdev->dev);
++put_async:
++	pm_runtime_put_sync(&mfg_base->mfg_async_pdev->dev);
++relax:
++	pm_relax(&mfg_base->mfg_async_pdev->dev);
++	dev_err(&mfg_base->pdev->dev, "MFG resume failed %d\n", ret);
++	return ret;
+ }
+ 
+ static void mtk_mfg_disable_clock(void)
+@@ -215,7 +220,7 @@
+ 
+ 	/* Disable and unprepare mfg top clock */
+ 	for (i = MAX_TOP_MFG_CLK - 1; i >= 0; i--)
+-		MTKCLK_disable_unprepare(mfg_base->top_clk[i]);
++		clk_disable_unprepare(mfg_base->top_clk[i]);
+ 
+ 	/* Suspend mfg power domain */
+ #if !defined(MTK_USE_HW_APM)
+@@ -242,42 +247,14 @@
+ 	mutex_lock(&mfg_base->set_power_state);
+ 
+ 	/* the workaround code, because it seems that GPU have un-finished commands */
+-	mtk_mfg_enable_clock();
+-	mtk_mfg_enable_hw_apm();
++	if (!mtk_mfg_enable_clock())
++		mtk_mfg_enable_hw_apm();
+ 
+ 	mfg_base->shutdown = true;
+ 
+ 	mutex_unlock(&mfg_base->set_power_state);
+ 
+ 	return 0;
+-}
+-
+-static void MTKEnableMfgClock(void)
+-{
+-	struct mtk_mfg_base *mfg_base = GET_MTK_MFG_BASE(sPVRLDMDev);
+-
+-	mutex_lock(&mfg_base->set_power_state);
+-
+-	if (!mfg_base->shutdown) {
+-		mtk_mfg_enable_clock();
+-		mtk_mfg_enable_hw_apm();
+-	}
+-
+-	mutex_unlock(&mfg_base->set_power_state);
+-}
+-
+-static void MTKDisableMfgClock(void)
+-{
+-	struct mtk_mfg_base *mfg_base = GET_MTK_MFG_BASE(sPVRLDMDev);
+-
+-	mutex_lock(&mfg_base->set_power_state);
+-
+-	if (!mfg_base->shutdown) {
+-		mtk_mfg_disable_hw_apm();
+-		mtk_mfg_disable_clock();
+-	}
+-
+-	mutex_unlock(&mfg_base->set_power_state);
+ }
+ 
+ #ifdef MTK_CAL_POWER_INDEX
+@@ -452,7 +429,10 @@
+ 
+ 	if ((eCurrentPowerState == PVRSRV_DEV_POWER_STATE_OFF) &&
+ 	    (eNewPowerState == PVRSRV_DEV_POWER_STATE_ON)) {
+-		mtk_mfg_enable_clock();
++		if (mtk_mfg_enable_clock()) {
++			mutex_unlock(&mfg_base->set_power_state);
++			return PVRSRV_ERROR_DEVICE_POWER_CHANGE_FAILURE;
++		}
+ 		mtk_mfg_enable_hw_apm();
+ 
+ 		if (g_bDeviceInit) {
+@@ -559,17 +539,27 @@
+ #endif
+ }
+ 
+-static void mfg_clk_set_parent(struct mtk_mfg_base *mfg_base)
+-{
++static int mfg_clk_set_parent(struct mtk_mfg_base *mfg_base)
++{
++	int ret;
+ 	/* mfg_slow_in_sel/mfg_axi_in_sel: non-glitch-free mux, should disable mux before set parent.
+ 	 * mfg_mm_in_sel: glitch-free mux, should enable mux before set parent.
+ 	 */
+-	clk_set_parent(mfg_base->top_clk_sel[TOP_MFG_CLK_SLOW], mfg_base->top_clk_sel_parent[TOP_MFG_CLK_SLOW]);
+-	clk_set_parent(mfg_base->top_clk_sel[TOP_MFG_CLK_AXI], mfg_base->top_clk_sel_parent[TOP_MFG_CLK_AXI]);
+-
+-	clk_prepare_enable(mfg_base->top_clk_sel[TOP_MFG_CLK_MM]);
+-	clk_set_parent(mfg_base->top_clk_sel[TOP_MFG_CLK_MM], mfg_base->top_clk_sel_parent[TOP_MFG_CLK_MM]);
++	ret = clk_set_parent(mfg_base->top_clk_sel[TOP_MFG_CLK_SLOW],
++			     mfg_base->top_clk_sel_parent[TOP_MFG_CLK_SLOW]);
++	if (ret)
++		return ret;
++	ret = clk_set_parent(mfg_base->top_clk_sel[TOP_MFG_CLK_AXI],
++			     mfg_base->top_clk_sel_parent[TOP_MFG_CLK_AXI]);
++	if (ret)
++		return ret;
++	ret = clk_prepare_enable(mfg_base->top_clk_sel[TOP_MFG_CLK_MM]);
++	if (ret)
++		return ret;
++	ret = clk_set_parent(mfg_base->top_clk_sel[TOP_MFG_CLK_MM],
++			     mfg_base->top_clk_sel_parent[TOP_MFG_CLK_MM]);
+ 	clk_disable_unprepare(mfg_base->top_clk_sel[TOP_MFG_CLK_MM]);
++	return ret;
+ }
+ 
+ static int mtk_mfg_bind_device_resource(struct platform_device *pdev,
+@@ -632,13 +622,27 @@
+ 		}
+ 	}
+ 
+-	mfg_clk_set_parent(mfg_base);
++	/* Keep the board clock limit. Do not retune a shared PLL. */
++	{
++		u32 limit;
++		unsigned long rate = clk_get_rate(mfg_base->top_clk_sel_parent[TOP_MFG_CLK_MM]);
++
++		err = of_property_read_u32(pdev->dev.of_node, "clock-frequency", &limit);
++		if (err || !rate || rate > limit) {
++			dev_err(&pdev->dev, "unsafe MFG parent rate %lu Hz\n", rate);
++			err = -ERANGE;
++			goto err_iounmap_reg_base;
++		}
++		dev_info(&pdev->dev, "MFG clock %lu Hz\n", rate);
++	}
++	err = mfg_clk_set_parent(mfg_base);
++	if (err)
++		goto err_iounmap_reg_base;
+ 
+ 	mfg_base->mfg_2d_pdev = sMFG2DDev;
+ 	mfg_base->mfg_async_pdev = sMFGASYNCDev;
+ 
+ 	mfg_base->mfg_notifier.notifier_call = mfg_notify_handler;
+-	register_reboot_notifier(&mfg_base->mfg_notifier);
+ 
+ 	pm_runtime_enable(&pdev->dev);
+ 
+@@ -669,6 +673,7 @@
+ 
+ 	mutex_init(&mfg_base->set_power_state);
+ 	pdev->dev.platform_data = mfg_base;
++	register_reboot_notifier(&mfg_base->mfg_notifier);
+ 
+ 	bCoreinitSucceeded = IMG_TRUE;
+ 	return 0;
+@@ -676,6 +681,13 @@
+ 
+ int MTKRGXDeviceDeInit(PVRSRV_DEVICE_CONFIG *psDevConfig)
+ {
++	struct mtk_mfg_base *base = GET_MTK_MFG_BASE(sPVRLDMDev);
++
++	bCoreinitSucceeded = IMG_FALSE;
++	unregister_reboot_notifier(&base->mfg_notifier);
++	pm_runtime_disable(&sPVRLDMDev->dev);
++	iounmap(base->reg_base);
++	sPVRLDMDev->dev.platform_data = NULL;
+ 	return 0;
+ }
+ 
+@@ -686,6 +698,18 @@
+ 
+ 	if (sMFGASYNCDev)
+ 		pm_runtime_put_sync(&sMFGASYNCDev->dev);
++}
++
++unsigned long mtk_mfg_core_rate(void)
++{
++	struct mtk_mfg_base *base = GET_MTK_MFG_BASE(sPVRLDMDev);
++
++	return clk_get_rate(base->top_clk[TOP_MFG_CLK_MM]);
++}
++
++bool mtk_mfg_domains_ready(void)
++{
++	return sMFGASYNCDev && sMFG2DDev;
+ }
+ 
+ bool mt_gpucore_ready(void)
+@@ -716,11 +740,10 @@
+ 	return 0;
+ }
+ 
+-static int mtk_mfg_async_remove(struct platform_device *pdev)
++static void mtk_mfg_async_remove(struct platform_device *pdev)
+ {
+ 	device_init_wakeup(&pdev->dev, false);
+ 	pm_runtime_disable(&pdev->dev);
+-	return 0;
+ }
+ 
+ static const struct of_device_id mtk_mfg_async_of_ids[] = {
+@@ -775,10 +798,9 @@
+ 	return 0;
+ }
+ 
+-static int mtk_mfg_2d_remove(struct platform_device *pdev)
++static void mtk_mfg_2d_remove(struct platform_device *pdev)
+ {
+ 	pm_runtime_disable(&pdev->dev);
+-	return 0;
+ }
+ 
+ static const struct of_device_id mtk_mfg_2d_of_ids[] = {
+--- a/drivers/gpu/x08/mtk_mfgsys.h
++++ b/drivers/gpu/x08/mtk_mfgsys.h
+@@ -43,6 +43,9 @@
+ 
+ PVRSRV_ERROR MTKMFGSystemInit(void);
+ void MTKMFGSystemDeInit(void);
++bool mt_gpucore_ready(void);
++bool mtk_mfg_domains_ready(void);
++unsigned long mtk_mfg_core_rate(void);
+ void MTKDisablePowerDomain(void);
+ void MTKFWDump(void);
+ 
+--- a/drivers/gpu/x08/osfunc.c
++++ b/drivers/gpu/x08/osfunc.c
+@@ -67,7 +67,7 @@
+ #include <linux/kthread.h>
+ #include <linux/utsname.h>
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-#include <linux/pfn_t.h>
++#include <linux/pfn.h>
+ #include <linux/pfn.h>
+ #endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)) */
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0))
+@@ -417,7 +417,8 @@
+ 
+ size_t OSStringLCopy(IMG_CHAR *pszDest, const IMG_CHAR *pszSrc, size_t uSize)
+ {
+-	size_t	uSrcSize = strlcpy(pszDest, pszSrc, uSize);
++	size_t	uSrcSize = strlen(pszSrc);
++	strscpy(pszDest, pszSrc, uSize);
+ 
+ #if defined(PVR_DEBUG_STRLCPY) && defined(DEBUG)
+ 	/* Handle truncation by dumping calling stack if debug allows */
+@@ -619,9 +620,9 @@
+ 
+ IMG_UINT64 OSClockMonotonicRawns64(void)
+ {
+-	struct timespec ts;
+-
+-	getrawmonotonic(&ts);
++	struct timespec64 ts;
++
++	ktime_get_raw_ts64(&ts);
+ 	return (IMG_UINT64) ts.tv_sec * 1000000000 + ts.tv_nsec;
+ }
+ 
+@@ -1039,13 +1040,13 @@
+ 	switch (ui32MappingFlags)
+ 	{
+ 		case PVRSRV_MEMALLOCFLAG_CPU_UNCACHED:
+-			pvLinAddr = (void __iomem *)ioremap_nocache(BasePAddr.uiAddr, ui32Bytes);
++			pvLinAddr = (void __iomem *)ioremap(BasePAddr.uiAddr, ui32Bytes);
+ 			break;
+ 		case PVRSRV_MEMALLOCFLAG_CPU_WRITE_COMBINE:
+ #if defined(CONFIG_X86) || defined(CONFIG_ARM) || defined(CONFIG_ARM64)
+ 			pvLinAddr = (void __iomem *)ioremap_wc(BasePAddr.uiAddr, ui32Bytes);
+ #else
+-			pvLinAddr = (void __iomem *)ioremap_nocache(BasePAddr.uiAddr, ui32Bytes);
++			pvLinAddr = (void __iomem *)ioremap(BasePAddr.uiAddr, ui32Bytes);
+ #endif
+ 			break;
+ 		case PVRSRV_MEMALLOCFLAG_CPU_CACHED:
+@@ -1135,7 +1136,7 @@
+ */ /**************************************************************************/
+ static void OSTimerCallbackWrapper(struct timer_list *psTimer)
+ {
+-	TIMER_CALLBACK_DATA *psTimerCBData = from_timer(psTimerCBData, psTimer, sTimer);
++	TIMER_CALLBACK_DATA *psTimerCBData = timer_container_of(psTimerCBData, psTimer, sTimer);
+ #else
+ /*************************************************************************/ /*!
+ @Function       OSTimerCallbackWrapper
+@@ -1277,7 +1278,7 @@
+ 	flush_workqueue(psTimerWorkQueue);
+ 
+ 	/* remove timer */
+-	del_timer_sync(&psTimerCBData->sTimer);
++	timer_delete_sync(&psTimerCBData->sTimer);
+ 
+ 	/*
+ 	 * This second flush is to catch the case where the timer ran
+@@ -1697,7 +1698,7 @@
+                                          IMG_BOOL bIsLMA)
+ {
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-	pfn_t sPFN;
++	unsigned long sPFN;
+ #else
+ 	IMG_UINT64 uiPFN;
+ #endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)) */
+@@ -1732,7 +1733,7 @@
+ 	}
+ 
+ 	/* Acquire the memory sem */
+-	down_write(&psMM->mmap_sem);
++	mmap_write_lock(psMM);
+ 
+ 	psMapping = psVMA->vm_file->f_mapping;
+ 
+@@ -1760,7 +1761,7 @@
+ 
+ 	if ((psVMA->vm_flags & VM_MIXEDMAP) || bIsLMA)
+ 	{
+-		psVMA->vm_flags |= VM_MIXEDMAP;
++		vm_flags_set(psVMA, VM_MIXEDMAP);
+ 		bMixedMap = IMG_TRUE;
+ 	}
+ 	else
+@@ -1772,9 +1773,9 @@
+ 
+ 				psPage = (struct page *)psPageArray[pai32AllocIndices[ui32Loop]];
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-				sPFN = page_to_pfn_t(psPage);
+-
+-				if (!pfn_t_valid(sPFN) || page_count(pfn_t_to_page(sPFN)) == 0)
++				sPFN = page_to_pfn(psPage);
++
++				if (!pfn_valid(sPFN) || page_count(pfn_to_page(sPFN)) == 0)
+ #else
+ 				uiPFN = page_to_pfn(psPage);
+ 
+@@ -1782,7 +1783,7 @@
+ #endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)) */
+ 				{
+ 					bMixedMap = IMG_TRUE;
+-					psVMA->vm_flags |= VM_MIXEDMAP;
++					vm_flags_set(psVMA, VM_MIXEDMAP);
+ 					break;
+ 				}
+ 			}
+@@ -1804,8 +1805,8 @@
+ 				phys_addr_t uiAddr = sCpuPAHeapBase.uiAddr +
+ 				                     ((IMG_DEV_PHYADDR *)psPageArray)[pai32AllocIndices[ui32Loop]].uiAddr;
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-				sPFN = phys_to_pfn_t(uiAddr, 0);
+-				psPage = pfn_t_to_page(sPFN);
++				sPFN = PHYS_PFN(uiAddr);
++				psPage = pfn_to_page(sPFN);
+ #else
+ 				uiPFN = uiAddr >> PAGE_SHIFT;
+ 				psPage = pfn_to_page(uiPFN);
+@@ -1815,7 +1816,7 @@
+ 			{
+ 				psPage = (struct page *)psPageArray[pai32AllocIndices[ui32Loop]];
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-				sPFN = page_to_pfn_t(psPage);
++				sPFN = page_to_pfn(psPage);
+ #else
+ 				uiPFN = page_to_pfn(psPage);
+ #endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)) */
+@@ -1857,7 +1858,7 @@
+ 
+ 	eError = PVRSRV_OK;
+ 	eFailed:
+-	up_write(&psMM->mmap_sem);
++	mmap_write_unlock(psMM);
+ 
+ 	return eError;
+ }
+--- a/drivers/gpu/x08/osfunc.h
++++ b/drivers/gpu/x08/osfunc.h
+@@ -58,7 +58,7 @@
+ #endif
+ #endif
+ 
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ 
+ #if defined(__QNXNTO__)
+ #include <stdio.h>
+--- a/drivers/gpu/x08/osfunc_arm64.c
++++ b/drivers/gpu/x08/osfunc_arm64.c
+@@ -44,6 +44,7 @@
+ #include <linux/cpumask.h>
+ #include <linux/dma-mapping.h>
+ #include <asm/cacheflush.h>
++#include <asm/memory.h>
+ 
+ #include "pvrsrv_error.h"
+ #include "img_types.h"
+@@ -176,6 +177,12 @@
+ 	return eError;
+ }
+ 
++/*
++ * The DDK's HostMemDevice uses ordinary OS pages before a platform device
++ * exists. No DMA mapping belongs to it. This port supplies CPU physical
++ * addresses, so use the linear map and the synchronous ARM64 PoC helpers.
++ * Keep the normal DMA path for the actual GPU device.
++ */
+ void OSCPUCacheFlushRangeKM(PVRSRV_DEVICE_NODE *psDevNode,
+ 							void *pvVirtStart,
+ 							void *pvVirtEnd,
+@@ -183,16 +190,21 @@
+ 							IMG_CPU_PHYADDR sCPUPhysEnd)
+ {
+ 	struct device *dev;
+-	const struct dma_map_ops *dma_ops;
+ 
+ 	PVR_UNREFERENCED_PARAMETER(pvVirtStart);
+ 	PVR_UNREFERENCED_PARAMETER(pvVirtEnd);
+ 
+ 	dev = psDevNode->psDevConfig->pvOSDevice;
+-
+-	dma_ops = get_dma_ops(dev);
+-	dma_ops->sync_single_for_device(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_TO_DEVICE);
+-	dma_ops->sync_single_for_cpu(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_FROM_DEVICE);
++	if (!dev) {
++		unsigned long start = (unsigned long)phys_to_virt(sCPUPhysStart.uiAddr);
++		size_t bytes = sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr;
++
++		dcache_clean_inval_poc(start, start + bytes);
++		return;
++	}
++
++	dma_sync_single_for_device(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_TO_DEVICE);
++	dma_sync_single_for_cpu(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_FROM_DEVICE);
+ }
+ 
+ void OSCPUCacheCleanRangeKM(PVRSRV_DEVICE_NODE *psDevNode,
+@@ -202,15 +214,20 @@
+ 							IMG_CPU_PHYADDR sCPUPhysEnd)
+ {
+ 	struct device *dev;
+-	const struct dma_map_ops *dma_ops;
+ 
+ 	PVR_UNREFERENCED_PARAMETER(pvVirtStart);
+ 	PVR_UNREFERENCED_PARAMETER(pvVirtEnd);
+ 
+ 	dev = psDevNode->psDevConfig->pvOSDevice;
+-
+-	dma_ops = get_dma_ops(psDevNode->psDevConfig->pvOSDevice);
+-	dma_ops->sync_single_for_device(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_TO_DEVICE);
++	if (!dev) {
++		unsigned long start = (unsigned long)phys_to_virt(sCPUPhysStart.uiAddr);
++		size_t bytes = sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr;
++
++		dcache_clean_poc(start, start + bytes);
++		return;
++	}
++
++	dma_sync_single_for_device(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_TO_DEVICE);
+ }
+ 
+ void OSCPUCacheInvalidateRangeKM(PVRSRV_DEVICE_NODE *psDevNode,
+@@ -220,15 +237,20 @@
+ 								 IMG_CPU_PHYADDR sCPUPhysEnd)
+ {
+ 	struct device *dev;
+-	const struct dma_map_ops *dma_ops;
+ 
+ 	PVR_UNREFERENCED_PARAMETER(pvVirtStart);
+ 	PVR_UNREFERENCED_PARAMETER(pvVirtEnd);
+ 
+ 	dev = psDevNode->psDevConfig->pvOSDevice;
+-
+-	dma_ops = get_dma_ops(psDevNode->psDevConfig->pvOSDevice);
+-	dma_ops->sync_single_for_cpu(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_FROM_DEVICE);
++	if (!dev) {
++		unsigned long start = (unsigned long)phys_to_virt(sCPUPhysStart.uiAddr);
++		size_t bytes = sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr;
++
++		dcache_inval_poc(start, start + bytes);
++		return;
++	}
++
++	dma_sync_single_for_cpu(dev, sCPUPhysStart.uiAddr, sCPUPhysEnd.uiAddr - sCPUPhysStart.uiAddr, DMA_FROM_DEVICE);
+ }
+ 
+ PVRSRV_CACHE_OP_ADDR_TYPE OSCPUCacheOpAddressType(void)
+--- a/drivers/gpu/x08/pdump_km.h
++++ b/drivers/gpu/x08/pdump_km.h
+@@ -45,7 +45,7 @@
+ #define PDUMP_KM_H
+ 
+ #if defined(PDUMP)
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #endif
+ 
+ /* services/srvkm/include/ */
+--- a/drivers/gpu/x08/physmem_dmabuf.c
++++ b/drivers/gpu/x08/physmem_dmabuf.c
+@@ -115,9 +115,25 @@
+ 	PMRUnrefPMR(psPMR);
+ }
+ 
+-static void *PVRDmaBufOpsKMap(struct dma_buf *psDmaBuf, unsigned long uiPageNum)
+-{
+-	return ERR_PTR(-ENOSYS);
++static void *pvr_buf_vmap(struct dma_buf *buf)
++{
++	struct iosys_map map;
++	int err = dma_buf_vmap_unlocked(buf, &map);
++
++	if (err)
++		return ERR_PTR(err);
++	if (map.is_iomem) {
++		dma_buf_vunmap_unlocked(buf, &map);
++		return ERR_PTR(-EOPNOTSUPP);
++	}
++	return map.vaddr;
++}
++
++static void pvr_buf_vunmap(struct dma_buf *buf, void *addr)
++{
++	struct iosys_map map = IOSYS_MAP_INIT_VADDR(addr);
++
++	dma_buf_vunmap_unlocked(buf, &map);
+ }
+ 
+ static int PVRDmaBufOpsMMap(struct dma_buf *psDmaBuf, struct vm_area_struct *psVMA)
+@@ -131,15 +147,6 @@
+ 	.map_dma_buf   = PVRDmaBufOpsMap,
+ 	.unmap_dma_buf = PVRDmaBufOpsUnmap,
+ 	.release       = PVRDmaBufOpsRelease,
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0))
+-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0))
+-	.map_atomic    = PVRDmaBufOpsKMap,
+-#endif
+-	.map           = PVRDmaBufOpsKMap,
+-#else
+-	.kmap_atomic   = PVRDmaBufOpsKMap,
+-	.kmap          = PVRDmaBufOpsKMap,
+-#endif
+ 	.mmap          = PVRDmaBufOpsMMap,
+ };
+ 
+@@ -230,15 +237,15 @@
+ 
+ 	psPrivData->ui32PhysPageCount = 0;
+ 
+-	dma_buf_unmap_attachment(psAttachment, psSgTable, DMA_BIDIRECTIONAL);
++	dma_buf_unmap_attachment_unlocked(psAttachment, psSgTable, DMA_BIDIRECTIONAL);
+ 
+ 
+ 	if (psPrivData->bPoisonOnFree)
+ 	{
+ 		void *pvKernAddr;
+-		int i, err;
+-
+-		err = dma_buf_begin_cpu_access(psDmaBuf, DMA_FROM_DEVICE);
++		int err;
++
++		err = dma_buf_begin_cpu_access(psDmaBuf, DMA_TO_DEVICE);
+ 		if (err)
+ 		{
+ 			PVR_DPF((PVR_DBG_ERROR,
+@@ -248,9 +255,8 @@
+ 			goto exit;
+ 		}
+ 
+-		for (i = 0; i < psDmaBuf->size / PAGE_SIZE; i++)
+-		{
+-			pvKernAddr = dma_buf_kmap(psDmaBuf, i);
++		{
++			pvKernAddr = pvr_buf_vmap(psDmaBuf);
+ 			if (IS_ERR_OR_NULL(pvKernAddr))
+ 			{
+ 				PVR_DPF((PVR_DBG_ERROR,
+@@ -260,9 +266,9 @@
+ 				goto exit_end_access;
+ 			}
+ 
+-			memset(pvKernAddr, PVRSRV_POISON_ON_FREE_VALUE, PAGE_SIZE);
+-
+-			dma_buf_kunmap(psDmaBuf, i, pvKernAddr);
++			memset(pvKernAddr, PVRSRV_POISON_ON_FREE_VALUE, psDmaBuf->size);
++
++			pvr_buf_vunmap(psDmaBuf, pvKernAddr);
+ 		}
+ 
+ exit_end_access:
+@@ -372,7 +378,7 @@
+ 		goto fail;
+ 	}
+ 
+-	pvKernAddr = dma_buf_vmap(psDmaBuf);
++	pvKernAddr = pvr_buf_vmap(psDmaBuf);
+ 	if (IS_ERR_OR_NULL(pvKernAddr))
+ 	{
+ 		eError = PVRSRV_ERROR_PMR_NO_KERNEL_MAPPING;
+@@ -402,7 +408,7 @@
+ 	void *pvKernAddr = hHandle;
+ 	int err;
+ 
+-	dma_buf_vunmap(psDmaBuf, pvKernAddr);
++	pvr_buf_vunmap(psDmaBuf, pvKernAddr);
+ 
+ 	do {
+ 		err = dma_buf_end_cpu_access(psDmaBuf, DMA_BIDIRECTIONAL);
+@@ -525,18 +531,17 @@
+ 	if (bZeroOnAlloc || bPoisonOnAlloc)
+ 	{
+ 		void *pvKernAddr;
+-		int i, err;
+-
+-		err = dma_buf_begin_cpu_access(psDmaBuf, DMA_FROM_DEVICE);
++		int err;
++
++		err = dma_buf_begin_cpu_access(psDmaBuf, DMA_TO_DEVICE);
+ 		if (err)
+ 		{
+ 			eError = PVRSRV_ERROR_PMR_NO_KERNEL_MAPPING;
+ 			goto errFreePhysAddr;
+ 		}
+ 
+-		for (i = 0; i < psDmaBuf->size / PAGE_SIZE; i++)
+-		{
+-			pvKernAddr = dma_buf_kmap(psDmaBuf, i);
++		{
++			pvKernAddr = pvr_buf_vmap(psDmaBuf);
+ 			if (IS_ERR_OR_NULL(pvKernAddr))
+ 			{
+ 				PVR_DPF((PVR_DBG_ERROR,
+@@ -554,14 +559,14 @@
+ 
+ 			if (bZeroOnAlloc)
+ 			{
+-				memset(pvKernAddr, 0, PAGE_SIZE);
++				memset(pvKernAddr, 0, psDmaBuf->size);
+ 			}
+ 			else
+ 			{
+-				memset(pvKernAddr, PVRSRV_POISON_ON_ALLOC_VALUE, PAGE_SIZE);
++				memset(pvKernAddr, PVRSRV_POISON_ON_ALLOC_VALUE, psDmaBuf->size);
+ 			}
+ 
+-			dma_buf_kunmap(psDmaBuf, i, pvKernAddr);
++			pvr_buf_vunmap(psDmaBuf, pvKernAddr);
+ 		}
+ 
+ 		do {
+@@ -569,7 +574,7 @@
+ 		} while (err == -EAGAIN || err == -EINTR);
+ 	}
+ 
+-	table = dma_buf_map_attachment(psAttachment, DMA_BIDIRECTIONAL);
++	table = dma_buf_map_attachment_unlocked(psAttachment, DMA_BIDIRECTIONAL);
+ 	if (IS_ERR_OR_NULL(table))
+ 	{
+ 		eError = PVRSRV_ERROR_INVALID_PARAMS;
+@@ -681,7 +686,7 @@
+ 	return PVRSRV_OK;
+ 
+ errUnmap:
+-	dma_buf_unmap_attachment(psAttachment, table, DMA_BIDIRECTIONAL);
++	dma_buf_unmap_attachment_unlocked(psAttachment, table, DMA_BIDIRECTIONAL);
+ errFreePhysAddr:
+ 	OSFreeMem(psPrivData->pasDevPhysAddr);
+ errFreePrivData:
+@@ -747,6 +752,7 @@
+ 		sDmaBufExportInfo.ops   = &sPVRDmaBufOps;
+ 		sDmaBufExportInfo.size  = uiPMRSize;
+ 		sDmaBufExportInfo.flags = O_RDWR;
++		sDmaBufExportInfo.resv  = PMR_Reservation(psPMR);
+ 
+ 		psDmaBuf = dma_buf_export(&sDmaBufExportInfo);
+ 	}
+--- a/drivers/gpu/x08/physmem_osmem_linux.c
++++ b/drivers/gpu/x08/physmem_osmem_linux.c
+@@ -567,12 +567,7 @@
+ 	.seeks = DEFAULT_SEEKS
+ };
+ #else
+-static struct shrinker g_sShrinker =
+-{
+-	.count_objects = _CountObjectsInPagePool,
+-	.scan_objects = _ScanObjectsInPagePool,
+-	.seeks = DEFAULT_SEEKS
+-};
++static struct shrinker *pool_shrinker;
+ #endif
+ 
+ /* Register the shrinker so Linux can reclaim cached pages */
+@@ -585,7 +580,13 @@
+ 	if (g_psLinuxPagePoolCache)
+ 	{
+ 		/* Only create the shrinker if we created the cache OK */
+-		register_shrinker(&g_sShrinker);
++		pool_shrinker = shrinker_alloc(0, "pvr-pagepool");
++		if (pool_shrinker) {
++			pool_shrinker->count_objects = _CountObjectsInPagePool;
++			pool_shrinker->scan_objects = _ScanObjectsInPagePool;
++			pool_shrinker->seeks = DEFAULT_SEEKS;
++			shrinker_register(pool_shrinker);
++		}
+ 	}
+ 	_PagePoolUnlock();
+ 
+@@ -597,6 +598,8 @@
+ {
+ 	IMG_UINT32 uiPagesFreed;
+ 
++	shrinker_free(pool_shrinker);
++	pool_shrinker = NULL;
+ 	if (OSAtomicRead(&g_iPoolCleanTasks) > 0)
+ 	{
+ 		PVR_DPF((PVR_DBG_WARNING, "Still deferred cleanup tasks running "
+@@ -616,7 +619,7 @@
+ 	/* Free the page cache */
+ 	kmem_cache_destroy(g_psLinuxPagePoolCache);
+ 
+-	unregister_shrinker(&g_sShrinker);
++	
+ 	_PagePoolUnlock();
+ 
+ 	kmem_cache_destroy(g_psLinuxPageArray);
+@@ -950,7 +953,7 @@
+ #if !defined(CONFIG_64BIT) || defined(PVRSRV_FORCE_SLOWER_VMAP_ON_64BIT_BUILDS)
+ 		pvAddr = vmap(ppsCleanArray, uiToClean, VM_WRITE, pgprot);
+ #else
+-		pvAddr = vm_map_ram(ppsCleanArray, uiToClean, -1, pgprot);
++		pvAddr = vmap(ppsCleanArray, uiToClean, VM_MAP, pgprot);
+ #endif
+ 		if (!pvAddr)
+ 		{
+@@ -975,7 +978,7 @@
+ #if !defined(CONFIG_64BIT) || defined(PVRSRV_FORCE_SLOWER_VMAP_ON_64BIT_BUILDS)
+ 		vunmap(pvAddr);
+ #else
+-		vm_unmap_ram(pvAddr, uiToClean);
++		vunmap(pvAddr);
+ #endif
+ 
+ 		ppsCleanArray = &(ppsCleanArray[uiToClean]);
+@@ -1514,7 +1517,7 @@
+ 				IMG_CPU_PHYADDR sUnused =
+ 					{ IMG_CAST_TO_CPUPHYADDR_UINT(0xCAFEF00DDEADBEEFULL) };
+ 
+-				pvAddr = vm_map_ram(ppsCleanArray, uiToClean, -1, pgprot);
++				pvAddr = vmap(ppsCleanArray, uiToClean, VM_MAP, pgprot);
+ 				if (!pvAddr)
+ 				{
+ 					PVR_DPF((PVR_DBG_ERROR,
+@@ -1529,7 +1532,7 @@
+ 							sUnused,
+ 							PVRSRV_CACHE_OP_FLUSH);
+ 
+-				vm_unmap_ram(pvAddr, uiToClean);
++				vunmap(pvAddr);
+ 
+ 				ppsCleanArray = &(ppsCleanArray[uiToClean]);
+ 				uiNumToClean -= uiToClean;
+@@ -3178,7 +3181,7 @@
+ #if !defined(CONFIG_64BIT) || defined(PVRSRV_FORCE_SLOWER_VMAP_ON_64BIT_BUILDS)
+ 	pvAddress = vmap(pagearray, ui32PageCount, VM_READ | VM_WRITE, prot);
+ #else
+-	pvAddress = vm_map_ram(pagearray, ui32PageCount, -1, prot);
++	pvAddress = vmap(pagearray, ui32PageCount, VM_MAP, prot);
+ #endif
+ 	if (pvAddress == NULL)
+ 	{
+@@ -3222,7 +3225,7 @@
+ #if !defined(CONFIG_64BIT) || defined(PVRSRV_FORCE_SLOWER_VMAP_ON_64BIT_BUILDS)
+ 	vunmap(psData->pvBase);
+ #else
+-	vm_unmap_ram(psData->pvBase, psData->ui32PageCount);
++	vunmap(psData->pvBase);
+ #endif
+ 	OSFreeMem(psData);
+ }
+--- a/drivers/gpu/x08/pmr_os.c
++++ b/drivers/gpu/x08/pmr_os.c
+@@ -49,7 +49,7 @@
+ #endif
+ #include <linux/version.h>
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-#include <linux/pfn_t.h>
++#include <linux/pfn.h>
+ #include <linux/pfn.h>
+ #endif
+ 
+@@ -213,7 +213,7 @@
+ {
+ 	IMG_INT32 iStatus;
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-	pfn_t sPFN;
++	unsigned long sPFN;
+ #else
+ 	unsigned long uiPFN;
+ #endif
+@@ -240,13 +240,13 @@
+ 
+ #if defined(ARM)
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-	sPFN = pfn_to_pfn_t(dma_to_pfn(dev, psCpuPAddr->uiAddr));
++	sPFN = (dma_to_pfn(dev, psCpuPAddr->uiAddr));
+ #else
+ 	uiPFN = dma_to_pfn(dev, psCpuPAddr->uiAddr);
+ #endif
+ #else /* defined(ARM) */
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-	sPFN =  pfn_to_pfn_t(((uintptr_t) pvVAddr) >> PAGE_SHIFT);
++	sPFN =  (((uintptr_t) pvVAddr) >> PAGE_SHIFT);
+ #else
+ 	uiPFN = ((uintptr_t) pvVAddr) >> PAGE_SHIFT;
+ 	PVR_ASSERT(((IMG_UINT64)uiPFN << PAGE_SHIFT) == (IMG_UINT64)(uintptr_t)pvVAddr);
+@@ -255,7 +255,7 @@
+ 	PVR_ASSERT(bUseVMInsertPage == IMG_FALSE);
+ #else /* defined(CONFIG_L4) */
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-	sPFN = phys_to_pfn_t(psCpuPAddr->uiAddr, 0);
++	sPFN = PHYS_PFN(psCpuPAddr->uiAddr);
+ #else
+ 	uiPFN = psCpuPAddr->uiAddr >> PAGE_SHIFT;
+ 	PVR_ASSERT(((IMG_UINT64)uiPFN << PAGE_SHIFT) == psCpuPAddr->uiAddr);
+@@ -304,7 +304,7 @@
+ 			iStatus = vm_insert_page(ps_vma,
+ 									 ps_vma->vm_start + uiOffset,
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-									 pfn_t_to_page(sPFN));
++									 pfn_to_page(sPFN));
+ #else
+ 									 pfn_to_page(uiPFN));
+ #endif
+@@ -353,7 +353,7 @@
+ 		iStatus = remap_pfn_range(ps_vma,
+ 								  ps_vma->vm_start + uiOffset,
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-								  pfn_t_to_pfn(sPFN),
++								  sPFN,
+ #else
+ 								  uiPFN,
+ #endif
+@@ -436,19 +436,19 @@
+ 	}
+ 	ps_vma->vm_page_prot = sPageProt;
+ 
+-	ps_vma->vm_flags |= VM_IO;
++	vm_flags_set(ps_vma, VM_IO);
+ 
+ 	/* Don't include the mapping in core dumps */
+-	ps_vma->vm_flags |= VM_DONTDUMP;
++	vm_flags_set(ps_vma, VM_DONTDUMP);
+ 
+ 	/*
+ 	 * Disable mremap because our nopage handler assumes all
+ 	 * page requests have already been validated.
+ 	 */
+-	ps_vma->vm_flags |= VM_DONTEXPAND;
++	vm_flags_set(ps_vma, VM_DONTEXPAND);
+ 
+ 	/* Don't allow mapping to be inherited across a process fork */
+-	ps_vma->vm_flags |= VM_DONTCOPY;
++	vm_flags_set(ps_vma, VM_DONTCOPY);
+ 
+ 	uiLength = ps_vma->vm_end - ps_vma->vm_start;
+ 
+@@ -510,7 +510,7 @@
+ 	if (bUseVMInsertPage)
+ 	{
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-		pfn_t sPFN;
++		unsigned long sPFN;
+ #else
+ 		unsigned long uiPFN;
+ #endif
+@@ -520,9 +520,9 @@
+ 			if (pbValid[uiOffsetIdx])
+ 			{
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0))
+-				sPFN = phys_to_pfn_t(psCpuPAddr[uiOffsetIdx].uiAddr, 0);
+-
+-				if (!pfn_t_valid(sPFN) || page_count(pfn_t_to_page(sPFN)) == 0)
++				sPFN = PHYS_PFN(psCpuPAddr[uiOffsetIdx].uiAddr);
++
++				if (!pfn_valid(sPFN) || page_count(pfn_to_page(sPFN)) == 0)
+ #else
+ 				uiPFN = psCpuPAddr[uiOffsetIdx].uiAddr >> PAGE_SHIFT;
+ 				PVR_ASSERT(((IMG_UINT64)uiPFN << PAGE_SHIFT) == psCpuPAddr[uiOffsetIdx].uiAddr);
+@@ -538,12 +538,12 @@
+ 
+ 		if (bUseMixedMap)
+ 		{
+-			ps_vma->vm_flags |= VM_MIXEDMAP;
++			vm_flags_set(ps_vma, VM_MIXEDMAP);
+ 		}
+ 	}
+ 	else
+ 	{
+-		ps_vma->vm_flags |= VM_PFNMAP;
++		vm_flags_set(ps_vma, VM_PFNMAP);
+ 	}
+ 
+ 	/* For each PMR page-size contiguous bytes, map page(s) into user VMA */
+--- a/drivers/gpu/x08/pvr_bridge_k.c
++++ b/drivers/gpu/x08/pvr_bridge_k.c
+@@ -57,7 +57,12 @@
+ #include "rgx_bvnc_defs_km.h"
+ #include "pvrsrv_bridge_init.h"
+ 
+-#include <drm/drmP.h>
++#include <drm/drm_drv.h>
++#include <drm/drm_file.h>
++#include <drm/drm_device.h>
++#include <drm/drm_ioctl.h>
++#include <drm/drm_gem.h>
++#include <linux/platform_device.h>
+ #include "pvr_drm.h"
+ #include "pvr_drv.h"
+ 
+@@ -541,7 +546,7 @@
+ 
+ 	PVR_ASSERT(psSrvkmCmd != NULL);
+ 
+-	DRM_DEBUG("tgid=%d, tgid_connection=%d, bridge_id=%d, func_id=%d",
++	pr_debug("tgid=%d, tgid_connection=%d, bridge_id=%d, func_id=%d",
+ 			  task_tgid_nr(current),
+ 			  ((ENV_CONNECTION_DATA *)PVRSRVConnectionPrivateData(psConnection))->owner,
+ 			  psSrvkmCmd->bridge_id,
+--- a/drivers/gpu/x08/pvr_buffer_sync.c
++++ b/drivers/gpu/x08/pvr_buffer_sync.c
+@@ -44,11 +44,12 @@
+ */ /**************************************************************************/
+ 
+ #include <linux/dma-buf.h>
+-#include <linux/reservation.h>
++#include <linux/dma-resv.h>
+ 
+ #include "services_kernel_client.h"
+ #include "pvr_buffer_sync.h"
+ #include "pvr_buffer_sync_shared.h"
++#include "pmr.h"
+ #include "pvr_drv.h"
+ #include "pvr_fence.h"
+ 
+@@ -80,16 +81,10 @@
+ };
+ 
+ 
+-static struct reservation_object *
++static struct dma_resv *
+ pmr_reservation_object_get(struct _PMR_ *pmr)
+ {
+-	struct dma_buf *dmabuf;
+-
+-	dmabuf = PhysmemGetDmaBuf(pmr);
+-	if (dmabuf)
+-		return dmabuf->resv;
+-
+-	return NULL;
++	return PMR_Reservation(pmr);
+ }
+ 
+ static int
+@@ -97,7 +92,7 @@
+ 			  u32 nr_pmrs,
+ 			  struct _PMR_ **pmrs)
+ {
+-	struct reservation_object *resv, *cresv = NULL, *lresv = NULL;
++	struct dma_resv *resv, *cresv = NULL, *lresv = NULL;
+ 	int i, err;
+ 	struct ww_acquire_ctx *acquire_ctx = &ctx->acquire_ctx;
+ 
+@@ -166,7 +161,7 @@
+ 			    u32 nr_pmrs,
+ 			    struct _PMR_ **pmrs)
+ {
+-	struct reservation_object *resv;
++	struct dma_resv *resv;
+ 	int i;
+ 	struct ww_acquire_ctx *acquire_ctx = &ctx->acquire_ctx;
+ 
+@@ -188,8 +183,8 @@
+ pvr_buffer_sync_pmrs_fence_count(u32 nr_pmrs, struct _PMR_ **pmrs,
+ 				 u32 *pmr_flags)
+ {
+-	struct reservation_object *resv;
+-	struct reservation_object_list *resv_list;
++	struct dma_resv *resv;
++	struct dma_resv_iter cursor;
+ 	struct dma_fence *fence;
+ 	u32 fence_count = 0;
+ 	bool exclusive;
+@@ -202,15 +197,10 @@
+ 		if (WARN_ON_ONCE(!resv))
+ 			continue;
+ 
+-		resv_list = reservation_object_get_list(resv);
+-		fence = reservation_object_get_excl(resv);
+-
+-		if (fence &&
+-		    (!exclusive || !resv_list || !resv_list->shared_count))
++		dma_resv_for_each_fence(&cursor, resv,
++					dma_resv_usage_rw(exclusive), fence)
+ 			fence_count++;
+ 
+-		if (exclusive && resv_list)
+-			fence_count += resv_list->shared_count;
+ 	}
+ 
+ 	return fence_count;
+@@ -224,12 +214,12 @@
+ 				    u32 *pmr_flags)
+ {
+ 	struct pvr_buffer_sync_check_data *data;
+-	struct reservation_object *resv;
+-	struct reservation_object_list *resv_list;
++	struct dma_resv *resv;
++	struct dma_resv_iter cursor;
+ 	struct dma_fence *fence;
+ 	u32 fence_count;
+ 	bool exclusive;
+-	int i, j;
++	int i;
+ 	int err;
+ 
+ 	data = kzalloc(sizeof(*data), GFP_KERNEL);
+@@ -251,56 +241,26 @@
+ 			continue;
+ 
+ 		exclusive = !!(pmr_flags[i] & PVR_BUFFER_FLAG_WRITE);
+-		if (!exclusive) {
+-			err = reservation_object_reserve_shared(resv
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0))
+-								, 1
+-#endif
+-				);
+-			if (err)
++		err = dma_resv_reserve_fences(resv, 1);
++		if (err)
++			goto err_destroy_fences;
++		dma_resv_for_each_fence(&cursor, resv,
++					dma_resv_usage_rw(exclusive), fence) {
++			struct pvr_fence *check;
++
++			if (WARN_ON_ONCE(data->nr_fences >= fence_count))
+ 				goto err_destroy_fences;
+-		}
+-
+-		resv_list = reservation_object_get_list(resv);
+-		fence = reservation_object_get_excl(resv);
+-
+-		if (fence &&
+-		    (!exclusive || !resv_list || !resv_list->shared_count)) {
+-			data->fences[data->nr_fences++] =
+-				pvr_fence_create_from_fence(fence_ctx,
+-							    sync_checkpoint_ctx,
+-							    fence,
+-							    PVRSRV_NO_FENCE,
+-							    "exclusive check fence");
+-			if (!data->fences[data->nr_fences - 1]) {
+-				data->nr_fences--;
+-				PVR_FENCE_TRACE(fence,
+-						"waiting on exclusive fence\n");
+-				WARN_ON(dma_fence_wait(fence, true) <= 0);
+-			}
+-		}
+-
+-		if (exclusive && resv_list) {
+-			for (j = 0; j < resv_list->shared_count; j++) {
+-				fence = rcu_dereference_protected(resv_list->shared[j],
+-								  reservation_object_held(resv));
+-				data->fences[data->nr_fences++] =
+-					pvr_fence_create_from_fence(fence_ctx,
+-								    sync_checkpoint_ctx,
+-								    fence,
+-								    PVRSRV_NO_FENCE,
+-								    "check fence");
+-				if (!data->fences[data->nr_fences - 1]) {
+-					data->nr_fences--;
+-					PVR_FENCE_TRACE(fence,
+-							"waiting on non-exclusive fence\n");
+-					WARN_ON(dma_fence_wait(fence, true) <= 0);
+-				}
+-			}
+-		}
+-	}
+-
+-	WARN_ON((i != nr_pmrs) || (data->nr_fences != fence_count));
++			check = pvr_fence_create_from_fence(fence_ctx,
++					sync_checkpoint_ctx, fence, PVRSRV_NO_FENCE,
++					"check fence");
++			if (check)
++				data->fences[data->nr_fences++] = check;
++			else if (dma_fence_wait(fence, true))
++				goto err_destroy_fences;
++		}
++	}
++
++	WARN_ON(i != nr_pmrs);
+ 
+ 	return data;
+ 
+@@ -523,10 +483,10 @@
+ void
+ pvr_buffer_sync_kick_succeeded(struct pvr_buffer_sync_append_data *data)
+ {
+-	struct reservation_object *resv;
++	struct dma_resv *resv;
+ 	int i;
+ 
+-	dma_fence_enable_sw_signaling(&data->update_fence->base);
++	dma_fence_enable_signaling(&data->update_fence->base);
+ 
+ 	for (i = 0; i < data->nr_pmrs; i++) {
+ 		resv = pmr_reservation_object_get(data->pmrs[i]);
+@@ -537,14 +497,12 @@
+ 			PVR_FENCE_TRACE(&data->update_fence->base,
+ 					"added exclusive fence (%s) to resv %p\n",
+ 					data->update_fence->name, resv);
+-			reservation_object_add_excl_fence(resv,
+-							  &data->update_fence->base);
++			dma_resv_add_fence(resv, &data->update_fence->base, DMA_RESV_USAGE_WRITE);
+ 		} else if (data->pmr_flags[i] & PVR_BUFFER_FLAG_READ) {
+ 			PVR_FENCE_TRACE(&data->update_fence->base,
+ 					"added non-exclusive fence (%s) to resv %p\n",
+ 					data->update_fence->name, resv);
+-			reservation_object_add_shared_fence(resv,
+-								&data->update_fence->base);
++			dma_resv_add_fence(resv, &data->update_fence->base, DMA_RESV_USAGE_READ);
+ 		}
+ 	}
+ 
+--- a/drivers/gpu/x08/pvr_counting_timeline.c
++++ b/drivers/gpu/x08/pvr_counting_timeline.c
+@@ -123,8 +123,7 @@
+ 				  value, timeline->current_value);
+ 		list_for_each_entry(obj, &timeline->active_fences,
+ 				    active_list_entry) {
+-			obj->fence->ops->fence_value_str(obj->fence,
+-							 value, sizeof(value));
++			scnprintf(value, sizeof(value), "%llu", obj->fence->seqno);
+ 			PVR_DUMPDEBUG_LOG(pfnDumpDebugPrintf, pvDumpDebugFile,
+ 					  " @%s: val=%llu", value, obj->value);
+ 		}
+@@ -258,7 +257,7 @@
+ 	spin_unlock_irqrestore(&timeline->active_fences_lock, flags);
+ 
+ 	/* Counting fences can be signalled any time after creation */
+-	dma_fence_enable_sw_signaling(sw_fence);
++	dma_fence_enable_signaling(sw_fence);
+ 
+ 	return sw_fence;
+ 
+--- a/drivers/gpu/x08/pvr_debug.c
++++ b/drivers/gpu/x08/pvr_debug.c
+@@ -51,7 +51,7 @@
+ #include <linux/spinlock.h>
+ #include <linux/string.h>
+ #include <linux/slab.h>
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ 
+ #include "allocmem.h"
+ #include "pvrversion.h"
+@@ -126,7 +126,7 @@
+ 
+ 	do_gettimeofday(&gsDebugCCB[giOffset].sTimeVal);
+ 
+-	strncpy(gsDebugCCB[giOffset].pcMesg, szBuffer, PVRSRV_DEBUG_CCB_MESG_MAX - 1);
++	strscpy(gsDebugCCB[giOffset].pcMesg, szBuffer, PVRSRV_DEBUG_CCB_MESG_MAX - 1);
+ 	gsDebugCCB[giOffset].pcMesg[PVRSRV_DEBUG_CCB_MESG_MAX - 1] = 0;
+ 
+ 	giOffset = (giOffset + 1) % PVRSRV_DEBUG_CCB_MAX;
+@@ -429,32 +429,32 @@
+ 	{
+ 		case DBGPRIV_FATAL:
+ 		{
+-			strncpy(pszBuf, "PVR_K:(Fatal): ", (ui32BufSiz - 2));
++			strscpy(pszBuf, "PVR_K:(Fatal): ", (ui32BufSiz - 2));
+ 			break;
+ 		}
+ 		case DBGPRIV_ERROR:
+ 		{
+-			strncpy(pszBuf, "PVR_K:(Error): ", (ui32BufSiz - 2));
++			strscpy(pszBuf, "PVR_K:(Error): ", (ui32BufSiz - 2));
+ 			break;
+ 		}
+ 		case DBGPRIV_WARNING:
+ 		{
+-			strncpy(pszBuf, "PVR_K:(Warn):  ", (ui32BufSiz - 2));
++			strscpy(pszBuf, "PVR_K:(Warn):  ", (ui32BufSiz - 2));
+ 			break;
+ 		}
+ 		case DBGPRIV_MESSAGE:
+ 		{
+-			strncpy(pszBuf, "PVR_K:(Mesg):  ", (ui32BufSiz - 2));
++			strscpy(pszBuf, "PVR_K:(Mesg):  ", (ui32BufSiz - 2));
+ 			break;
+ 		}
+ 		case DBGPRIV_VERBOSE:
+ 		{
+-			strncpy(pszBuf, "PVR_K:(Verb):  ", (ui32BufSiz - 2));
++			strscpy(pszBuf, "PVR_K:(Verb):  ", (ui32BufSiz - 2));
+ 			break;
+ 		}
+ 		case DBGPRIV_DEBUG:
+ 		{
+-			strncpy(pszBuf, "PVR_K:(Debug): ", (ui32BufSiz - 2));
++			strscpy(pszBuf, "PVR_K:(Debug): ", (ui32BufSiz - 2));
+ 			break;
+ 		}
+ 		case DBGPRIV_CALLTRACE:
+@@ -462,7 +462,7 @@
+ 		case DBGPRIV_BUFFERED:
+ 		default:
+ 		{
+-			strncpy(pszBuf, "PVR_K: ", (ui32BufSiz - 2));
++			strscpy(pszBuf, "PVR_K: ", (ui32BufSiz - 2));
+ 			break;
+ 		}
+ 	}
+--- a/drivers/gpu/x08/pvr_drm.c
++++ b/drivers/gpu/x08/pvr_drm.c
+@@ -44,7 +44,12 @@
+ */ /**************************************************************************/
+ 
+ #include <drm/drm.h>
+-#include <drm/drmP.h> /* include before drm_crtc.h for kernels older than 3.9 */
++#include <drm/drm_drv.h>
++#include <drm/drm_file.h>
++#include <drm/drm_device.h>
++#include <drm/drm_ioctl.h>
++#include <drm/drm_gem.h>
++#include <linux/platform_device.h> /* include before drm_crtc.h for kernels older than 3.9 */
+ #include <drm/drm_crtc.h>
+ #include <linux/device.h>
+ #include <linux/kernel.h>
+@@ -71,7 +76,7 @@
+ 	struct drm_device *ddev = dev_get_drvdata(dev);
+ 	struct pvr_drm_private *priv = ddev->dev_private;
+ 
+-	DRM_DEBUG_DRIVER("device %p\n", dev);
++	pr_debug("device %p\n", dev);
+ 
+ 	return PVRSRVCommonDeviceSuspend(priv->dev_node);
+ }
+@@ -81,7 +86,7 @@
+ 	struct drm_device *ddev = dev_get_drvdata(dev);
+ 	struct pvr_drm_private *priv = ddev->dev_private;
+ 
+-	DRM_DEBUG_DRIVER("device %p\n", dev);
++	pr_debug("device %p\n", dev);
+ 
+ 	return PVRSRVCommonDeviceResume(priv->dev_node);
+ }
+@@ -101,7 +106,7 @@
+ 	enum PVRSRV_ERROR srv_err;
+ 	int err, deviceId;
+ 
+-	DRM_DEBUG_DRIVER("device %p\n", ddev->dev);
++	pr_debug("device %p\n", ddev->dev);
+ 
+ 	dev_set_drvdata(ddev->dev, ddev);
+ 
+@@ -128,7 +133,7 @@
+ #if defined(SUPPORT_BUFFER_SYNC) || defined(SUPPORT_NATIVE_FENCE_SYNC)
+ 	priv->fence_status_wq = create_freezable_workqueue("pvr_fce_status");
+ 	if (!priv->fence_status_wq) {
+-		DRM_ERROR("failed to create fence status workqueue\n");
++		pr_err("failed to create fence status workqueue\n");
+ 		err = -ENOMEM;
+ 		goto err_free_priv;
+ 	}
+@@ -136,7 +141,7 @@
+ 
+ 	srv_err = PVRSRVDeviceCreate(ddev->dev, deviceId, &priv->dev_node);
+ 	if (srv_err != PVRSRV_OK) {
+-		DRM_ERROR("failed to create device node for device %p (%s)\n",
++		pr_err("failed to create device node for device %p (%s)\n",
+ 			  ddev->dev, PVRSRVGetErrorString(srv_err));
+ 		if (srv_err == PVRSRV_ERROR_PROBE_DEFER)
+ 			err = -EPROBE_DEFER;
+@@ -147,7 +152,7 @@
+ 
+ 	err = PVRSRVCommonDeviceInit(priv->dev_node);
+ 	if (err) {
+-		DRM_ERROR("device %p initialisation failed (err=%d)\n",
++		pr_err("device %p initialisation failed (err=%d)\n",
+ 			  ddev->dev, err);
+ 		goto err_device_destroy;
+ 	}
+@@ -179,7 +184,7 @@
+ {
+ 	struct pvr_drm_private *priv = ddev->dev_private;
+ 
+-	DRM_DEBUG_DRIVER("device %p\n", ddev->dev);
++	pr_debug("device %p\n", ddev->dev);
+ 
+ 	drm_mode_config_cleanup(ddev);
+ 
+@@ -205,7 +210,7 @@
+ 	int err;
+ 
+ 	if (!try_module_get(THIS_MODULE)) {
+-		DRM_ERROR("failed to get module reference\n");
++		pr_err("failed to get module reference\n");
+ 		return -ENOENT;
+ 	}
+ 
+@@ -232,7 +237,7 @@
+  * taken.
+  */
+ static struct drm_ioctl_desc pvr_drm_ioctls[] = {
+-	DRM_IOCTL_DEF_DRV(PVR_SRVKM_CMD, PVRSRV_BridgeDispatchKM, DRM_RENDER_ALLOW | DRM_UNLOCKED)
++	DRM_IOCTL_DEF_DRV(PVR_SRVKM_CMD, PVRSRV_BridgeDispatchKM, DRM_RENDER_ALLOW)
+ };
+ 
+ #if defined(CONFIG_COMPAT)
+@@ -250,6 +255,7 @@
+ 
+ static const struct file_operations pvr_drm_fops = {
+ 	.owner			= THIS_MODULE,
++	.fop_flags		= FOP_UNSIGNED_OFFSET,
+ 	.open			= drm_open,
+ 	.release		= drm_release,
+ 	/*
+@@ -271,9 +277,8 @@
+ };
+ 
+ const struct drm_driver pvr_drm_generic_driver = {
+-	.driver_features	= DRIVER_MODESET | DRIVER_RENDER,
+-
+-	.dev_priv_size		= 0,
++	.driver_features	= DRIVER_RENDER,
++
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 18, 0))
+ 	.load			= NULL,
+ 	.unload			= NULL,
+@@ -290,7 +295,7 @@
+ 
+ 	.name			= PVR_DRM_DRIVER_NAME,
+ 	.desc			= PVR_DRM_DRIVER_DESC,
+-	.date			= PVR_DRM_DRIVER_DATE,
++
+ 	.major			= PVRVERSION_MAJ,
+ 	.minor			= PVRVERSION_MIN,
+ 	.patchlevel		= PVRVERSION_BUILD,
+--- a/drivers/gpu/x08/pvr_drv.h
++++ b/drivers/gpu/x08/pvr_drv.h
+@@ -47,7 +47,12 @@
+ #define __PVR_DRV_H__
+ 
+ #include <linux/version.h>
+-#include <drm/drmP.h>
++#include <drm/drm_drv.h>
++#include <drm/drm_file.h>
++#include <drm/drm_device.h>
++#include <drm/drm_ioctl.h>
++#include <drm/drm_gem.h>
++#include <linux/platform_device.h>
+ #include <linux/pm.h>
+ 
+ struct file;
+--- a/drivers/gpu/x08/pvr_fence.c
++++ b/drivers/gpu/x08/pvr_fence.c
+@@ -88,19 +88,6 @@
+ 					 fence_sync_flags);
+ }
+ 
+-static inline u32
+-pvr_fence_sync_value(struct pvr_fence *pvr_fence)
+-{
+-	if (SyncCheckpointIsErrored(pvr_fence->sync_checkpoint,
+-				    PVRSRV_FENCE_FLAG_SUPPRESS_HWP_PKT))
+-		return PVRSRV_SYNC_CHECKPOINT_ERRORED;
+-	else if (SyncCheckpointIsSignalled(pvr_fence->sync_checkpoint,
+-					   PVRSRV_FENCE_FLAG_SUPPRESS_HWP_PKT))
+-		return PVRSRV_SYNC_CHECKPOINT_SIGNALLED;
+-	else
+-		return PVRSRV_SYNC_CHECKPOINT_ACTIVE;
+-}
+-
+ static void
+ pvr_fence_context_check_status(struct work_struct *data)
+ {
+@@ -132,37 +119,13 @@
+ 			 "%s: @%s", fctx->name, value);
+ 	list_for_each_entry(pvr_fence, &fctx->fence_list, fence_head) {
+ 		struct dma_fence *fence = pvr_fence->fence;
+-		const char *timeline_value_str = "unknown timeline value";
+-		const char *fence_value_str = "unknown fence value";
+-
+-		pvr_fence->base.ops->fence_value_str(&pvr_fence->base, value,
+-						     sizeof(value));
+ 		PVR_DUMPDEBUG_LOG(pfnDumpDebugPrintf, pvDumpDebugFile,
+-				  " @%s", value);
+-
+-		if (is_pvr_fence(fence))
+-			continue;
+-
+-		if (fence->ops->timeline_value_str) {
+-			fence->ops->timeline_value_str(fence, value,
+-						       sizeof(value));
+-			timeline_value_str = value;
+-		}
+-
+-		PVR_DUMPDEBUG_LOG(pfnDumpDebugPrintf, pvDumpDebugFile,
+-				  " | %s: %s (driver: %s)",
+-				  fence->ops->get_timeline_name(fence),
+-				  timeline_value_str,
+-				  fence->ops->get_driver_name(fence));
+-
+-		if (fence->ops->fence_value_str) {
+-			fence->ops->fence_value_str(fence, value,
+-						    sizeof(value));
+-			fence_value_str = value;
+-		}
+-
+-		PVR_DUMPDEBUG_LOG(pfnDumpDebugPrintf, pvDumpDebugFile,
+-				  " |  @%s (foreign)", value);
++				  " @%llu", pvr_fence->base.seqno);
++		if (!is_pvr_fence(fence))
++			PVR_DUMPDEBUG_LOG(pfnDumpDebugPrintf, pvDumpDebugFile,
++				" | %s: %llu @%llu (foreign)",
++				fence->ops->get_timeline_name(fence),
++				fence->context, fence->seqno);
+ 	}
+ 	spin_unlock_irqrestore(&fctx->list_lock, flags);
+ }
+@@ -346,7 +309,7 @@
+ 	fctx->fence_wq = fence_status_wq;
+ 
+ 	fctx->fence_context = dma_fence_context_alloc(1);
+-	strlcpy(fctx->name, name, sizeof(fctx->name));
++	strscpy(fctx->name, name, sizeof(fctx->name));
+ 
+ 	srv_err = PVRSRVRegisterCmdCompleteNotify(&fctx->cmd_complete_handle,
+ #if defined(PVRSRV_SYNC_CHECKPOINT_CCB)
+@@ -428,40 +391,6 @@
+ 	return NULL;
+ }
+ 
+-static
+-void pvr_fence_fence_value_str(struct dma_fence *fence, char *str, int size)
+-{
+-	struct pvr_fence *pvr_fence = to_pvr_fence(fence);
+-
+-	if (!pvr_fence)
+-		return;
+-
+-	snprintf(str, size,
+-		 "%u: (%s%s) refs=%u fwaddr=%#08x enqueue=%u status=%-9s %s%s",
+-		 pvr_fence->fence->seqno,
+-		 test_bit(DMA_FENCE_FLAG_ENABLE_SIGNAL_BIT,
+-			  &pvr_fence->fence->flags) ? "+" : "-",
+-		 test_bit(DMA_FENCE_FLAG_SIGNALED_BIT,
+-			  &pvr_fence->fence->flags) ? "+" : "-",
+-		 refcount_read(&pvr_fence->fence->refcount.refcount),
+-		 SyncCheckpointGetFirmwareAddr(
+-			 pvr_fence->sync_checkpoint),
+-		 SyncCheckpointGetEnqueuedCount(pvr_fence->sync_checkpoint),
+-		 SyncCheckpointGetStateString(pvr_fence->sync_checkpoint),
+-		 pvr_fence->name,
+-		 (&pvr_fence->base != pvr_fence->fence) ?
+-		 "(foreign)" : "");
+-}
+-
+-static
+-void pvr_fence_timeline_value_str(struct dma_fence *fence, char *str, int size)
+-{
+-	struct pvr_fence *pvr_fence = to_pvr_fence(fence);
+-
+-	if (pvr_fence)
+-		pvr_context_value_str(pvr_fence->fctx, str, size);
+-}
+-
+ static bool
+ pvr_fence_enable_signaling(struct dma_fence *fence)
+ {
+@@ -532,8 +461,8 @@
+ const struct dma_fence_ops pvr_fence_ops = {
+ 	.get_driver_name = pvr_fence_get_driver_name,
+ 	.get_timeline_name = pvr_fence_get_timeline_name,
+-	.fence_value_str = pvr_fence_fence_value_str,
+-	.timeline_value_str = pvr_fence_timeline_value_str,
++
++
+ 	.enable_signaling = pvr_fence_enable_signaling,
+ 	.signaled = pvr_fence_is_signaled,
+ 	.wait = dma_fence_default_wait,
+@@ -619,48 +548,6 @@
+ 	return "foreign";
+ }
+ 
+-static
+-void pvr_fence_foreign_fence_value_str(struct dma_fence *fence, char *str,
+-				       int size)
+-{
+-	struct pvr_fence *pvr_fence = to_pvr_fence(fence);
+-	u32 sync_addr = 0;
+-	u32 sync_value_next;
+-
+-	if (WARN_ON(!pvr_fence))
+-		return;
+-
+-	sync_addr = SyncCheckpointGetFirmwareAddr(pvr_fence->sync_checkpoint);
+-	sync_value_next = PVRSRV_SYNC_CHECKPOINT_SIGNALLED;
+-
+-	/*
+-	 * Include the fence flag bits from the foreign fence instead of our
+-	 * shadow copy. This is done as the shadow fence flag bits aren't used.
+-	 */
+-	snprintf(str, size,
+-		 "%u: (%s%s) refs=%u fwaddr=%#08x cur=%#08x nxt=%#08x %s",
+-		 fence->seqno,
+-		 test_bit(DMA_FENCE_FLAG_ENABLE_SIGNAL_BIT,
+-			  &pvr_fence->fence->flags) ? "+" : "-",
+-		 test_bit(DMA_FENCE_FLAG_SIGNALED_BIT,
+-			  &pvr_fence->fence->flags) ? "+" : "-",
+-		 refcount_read(&fence->refcount.refcount),
+-		 sync_addr,
+-		 pvr_fence_sync_value(pvr_fence),
+-		 sync_value_next,
+-		 pvr_fence->name);
+-}
+-
+-static
+-void pvr_fence_foreign_timeline_value_str(struct dma_fence *fence, char *str,
+-					  int size)
+-{
+-	struct pvr_fence *pvr_fence = to_pvr_fence(fence);
+-
+-	if (pvr_fence)
+-		pvr_context_value_str(pvr_fence->fctx, str, size);
+-}
+-
+ static bool
+ pvr_fence_foreign_enable_signaling(struct dma_fence *fence)
+ {
+@@ -706,8 +593,8 @@
+ const struct dma_fence_ops pvr_fence_foreign_ops = {
+ 	.get_driver_name = pvr_fence_foreign_get_driver_name,
+ 	.get_timeline_name = pvr_fence_foreign_get_timeline_name,
+-	.fence_value_str = pvr_fence_foreign_fence_value_str,
+-	.timeline_value_str = pvr_fence_foreign_timeline_value_str,
++
++
+ 	.enable_signaling = pvr_fence_foreign_enable_signaling,
+ 	.wait = pvr_fence_foreign_wait,
+ 	.release = pvr_fence_foreign_release,
+--- a/drivers/gpu/x08/pvr_platform_drv.c
++++ b/drivers/gpu/x08/pvr_platform_drv.c
+@@ -43,7 +43,12 @@
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */ /**************************************************************************/
+ 
+-#include <drm/drmP.h>
++#include <drm/drm_drv.h>
++#include <drm/drm_file.h>
++#include <drm/drm_device.h>
++#include <drm/drm_ioctl.h>
++#include <drm/drm_gem.h>
++#include <linux/platform_device.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/version.h>
+@@ -52,6 +57,7 @@
+ #include "pvr_drv.h"
+ #include "pvrmodule.h"
+ #include "sysinfo.h"
++#include "mtk_mfgsys.h"
+ 
+ /* This header must always be included last */
+ #include "kernel_compatibility.h"
+@@ -123,7 +129,7 @@
+ 	for (i = 0; i < pvr_num_devices; i++) {
+ 		pvr_devices[i] = platform_device_register_full(&pvr_dev_info);
+ 		if (IS_ERR(pvr_devices[i])) {
+-			DRM_ERROR("unable to register device %u (err=%ld)\n",
++			pr_err("unable to register device %u (err=%ld)\n",
+ 				  i, PTR_ERR(pvr_devices[i]));
+ 			pvr_devices[i] = NULL;
+ 			return -ENODEV;
+@@ -155,8 +161,13 @@
+ 	struct drm_device *ddev;
+ 	int ret;
+ 
+-	DRM_DEBUG_DRIVER("device %p\n", &pdev->dev);
+-
++	pr_debug("device %p\n", &pdev->dev);
++
++	if (!mtk_mfg_domains_ready())
++		return dev_err_probe(&pdev->dev, -EPROBE_DEFER, "waiting for MFG domains\n");
++	ret = platform_get_irq(pdev, 0);
++	if (ret < 0)
++		return ret;
+ 	ddev = drm_dev_alloc(&pvr_drm_platform_driver, &pdev->dev);
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0))
+ 	if (IS_ERR(ddev))
+@@ -202,17 +213,17 @@
+ 	drm_dev_put(ddev);
+ 	return	ret;
+ #else
+-	DRM_DEBUG_DRIVER("device %p\n", &pdev->dev);
++	pr_debug("device %p\n", &pdev->dev);
+ 
+ 	return drm_platform_init(&pvr_drm_platform_driver, pdev);
+ #endif
+ }
+ 
+-static int pvr_remove(struct platform_device *pdev)
++static void pvr_remove(struct platform_device *pdev)
+ {
+ 	struct drm_device *ddev = platform_get_drvdata(pdev);
+ 
+-	DRM_DEBUG_DRIVER("device %p\n", &pdev->dev);
++	pr_debug("device %p\n", &pdev->dev);
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 18, 0))
+ 	drm_dev_unregister(ddev);
+@@ -227,7 +238,6 @@
+ #else
+ 	drm_put_dev(ddev);
+ #endif
+-	return 0;
+ }
+ 
+ static void pvr_shutdown(struct platform_device *pdev)
+@@ -235,7 +245,7 @@
+ 	struct drm_device *ddev = platform_get_drvdata(pdev);
+ 	struct pvr_drm_private *priv = ddev->dev_private;
+ 
+-	DRM_DEBUG_DRIVER("device %p\n", &pdev->dev);
++	pr_debug("device %p\n", &pdev->dev);
+ 
+ 	PVRSRVCommonDeviceShutdown(priv->dev_node);
+ }
+@@ -268,7 +278,7 @@
+ 	.driver = {
+ 		.name		= DRVNAME,
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0))
+-		.of_match_table	= of_match_ptr(pvr_of_ids),
++		.of_match_table	= pvr_of_ids,
+ #endif
+ 		.pm		= &pvr_pm_ops,
+ 	},
+@@ -282,7 +292,7 @@
+ {
+ 	int err;
+ 
+-	DRM_DEBUG_DRIVER("\n");
++	pr_debug("\n");
+ 
+ 	pvr_drm_platform_driver = pvr_drm_generic_driver;
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 18, 0)) && \
+@@ -303,13 +313,13 @@
+ 
+ static void __exit pvr_exit(void)
+ {
+-	DRM_DEBUG_DRIVER("\n");
++	pr_debug("\n");
+ 
+ 	pvr_devices_unregister();
+ 	platform_driver_unregister(&pvr_platform_driver);
+ 	PVRSRVCommonDriverDeinit();
+ 
+-	DRM_DEBUG_DRIVER("done\n");
++	pr_debug("done\n");
+ }
+ 
+ late_initcall(pvr_init);
+--- a/drivers/gpu/x08/pvr_sw_fence.c
++++ b/drivers/gpu/x08/pvr_sw_fence.c
+@@ -99,19 +99,6 @@
+ 	return pvr_sw_fence_context_name(pvr_sw_fence->fence_context);
+ }
+ 
+-static void pvr_sw_fence_value_str(struct dma_fence *fence, char *str, int size)
+-{
+-	snprintf(str, size, "%d", fence->seqno);
+-}
+-
+-static void pvr_sw_fence_timeline_value_str(struct dma_fence *fence,
+-					    char *str, int size)
+-{
+-	struct pvr_sw_fence *pvr_sw_fence = to_pvr_sw_fence(fence);
+-
+-	pvr_sw_fence_context_value_str(pvr_sw_fence->fence_context, str, size);
+-}
+-
+ static bool pvr_sw_fence_enable_signaling(struct dma_fence *fence)
+ {
+ 	return true;
+@@ -144,8 +131,8 @@
+ static const struct dma_fence_ops pvr_sw_fence_ops = {
+ 	.get_driver_name = pvr_sw_fence_get_driver_name,
+ 	.get_timeline_name = pvr_sw_fence_get_timeline_name,
+-	.fence_value_str = pvr_sw_fence_value_str,
+-	.timeline_value_str = pvr_sw_fence_timeline_value_str,
++
++
+ 	.enable_signaling = pvr_sw_fence_enable_signaling,
+ 	.wait = dma_fence_default_wait,
+ 	.release = pvr_sw_fence_release,
+@@ -161,9 +148,9 @@
+ 		return NULL;
+ 
+ 	fence_context->context = dma_fence_context_alloc(1);
+-	strlcpy(fence_context->context_name, context_name,
++	strscpy(fence_context->context_name, context_name,
+ 		sizeof(fence_context->context_name));
+-	strlcpy(fence_context->driver_name, driver_name,
++	strscpy(fence_context->driver_name, driver_name,
+ 		sizeof(fence_context->driver_name));
+ 	atomic_set(&fence_context->seqno, 0);
+ 	atomic_set(&fence_context->fence_count, 0);
+--- a/drivers/gpu/x08/pvr_sync_file.c
++++ b/drivers/gpu/x08/pvr_sync_file.c
+@@ -182,7 +182,7 @@
+ 	if (!timeline)
+ 		goto err_out;
+ 
+-	strlcpy(timeline->name, task_comm, sizeof(timeline->name));
++	strscpy(timeline->name, task_comm, sizeof(timeline->name));
+ 	timeline->file = file;
+ 	timeline->is_sw = false;
+ 
+@@ -247,7 +247,7 @@
+ 	pvr_fence = to_pvr_fence(sync_file->fence);
+ 
+ 	/* pvr fences can be signalled any time after creation */
+-	dma_fence_enable_sw_signaling(&pvr_fence->base);
++	dma_fence_enable_signaling(&pvr_fence->base);
+ 
+ 	fd_install(fence_fd, sync_file->file);
+ 
+@@ -370,7 +370,7 @@
+ 		err = PVRSRV_ERROR_OUT_OF_MEMORY;
+ 		goto err_destroy_fence;
+ 	}
+-	strlcpy(sync_file_user_name(sync_file),
++	strscpy(sync_file_user_name(sync_file),
+ 		pvr_fence->name,
+ 		sizeof(sync_file_user_name(sync_file)));
+ 	dma_fence_put(&pvr_fence->base);
+@@ -607,9 +607,9 @@
+ 	}
+ 
+ 	data.szName[sizeof(data.szName) - 1] = '\0';
+-	strlcpy(timeline->name, data.szName, sizeof(timeline->name));
++	strscpy(timeline->name, data.szName, sizeof(timeline->name));
+ 	if (timeline->hw_fence_context)
+-		strlcpy(timeline->hw_fence_context->name, data.szName,
++		strscpy(timeline->hw_fence_context->name, data.szName,
+ 			sizeof(timeline->hw_fence_context->name));
+ 
+ err:
+@@ -836,7 +836,7 @@
+ 	pvr_sync_data.sync_checkpoint_ops.pfnCheckState = pvr_sync_check_state;
+ 	pvr_sync_data.sync_checkpoint_ops.pfnSignalWaiters = NULL;
+ #endif /* defined(PVRSRV_SYNC_CHECKPOINT_CCB) */
+-	strlcpy(pvr_sync_data.sync_checkpoint_ops.pszImplName, "pvr_sync_file", SYNC_CHECKPOINT_IMPL_MAX_STRLEN);
++	strscpy(pvr_sync_data.sync_checkpoint_ops.pszImplName, "pvr_sync_file", SYNC_CHECKPOINT_IMPL_MAX_STRLEN);
+ 
+ 	SyncCheckpointRegisterFunctions(&pvr_sync_data.sync_checkpoint_ops);
+ 
+@@ -1002,11 +1002,11 @@
+ 	bool signaled = dma_fence_is_signaled(fence);
+ 	char time[16] = { '\0' };
+ 
+-	fence_ops->timeline_value_str(fence, time, sizeof(time));
++	scnprintf(time, sizeof(time), "%llu", fence->context);
+ 
+ 	PVR_DUMPDEBUG_LOG(dump_debug_printf,
+ 					  dump_debug_file,
+-					  "<%p> Seq#=%u TS=%s State=%s TLN=%s",
++					  "<%p> Seq#=%llu Context=%s State=%s TLN=%s",
+ 					  fence,
+ 					  fence->seqno,
+ 					  time,
+--- a/drivers/gpu/x08/rgxlayer_impl.c
++++ b/drivers/gpu/x08/rgxlayer_impl.c
+@@ -51,7 +51,7 @@
+ #include "pmr.h"
+ 
+ #if defined (PDUMP)
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #endif
+ 
+ void RGXMemCopy(const void *hPrivate,
+--- a/drivers/gpu/x08/ri_server.c
++++ b/drivers/gpu/x08/ri_server.c
+@@ -41,7 +41,7 @@
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */ /**************************************************************************/
+ 
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #include "img_defs.h"
+ #include "allocmem.h"
+ #include "pvr_debug.h"
+--- a/drivers/gpu/x08/sysconfig.c
++++ b/drivers/gpu/x08/sysconfig.c
+@@ -171,17 +171,17 @@
+ 	gsRGXTimingInfo.ui32CoreClockSpeed = RGX_HW_CORE_CLOCK_SPEED;
+ 
+ #if MTK_PM_SUPPORT
+-	gsRGXTimingInfo.bEnableActivePM = true;
++	gsRGXTimingInfo.bEnableActivePM = IMG_TRUE;
+ 	gsRGXTimingInfo.ui32ActivePMLatencyms = SYS_RGX_ACTIVE_POWER_LATENCY_MS,
+ #else
+-	gsRGXTimingInfo.bEnableActivePM = false;
++	gsRGXTimingInfo.bEnableActivePM = IMG_FALSE;
+ #endif
+ 
+ 	/* define HW APM */
+ #if defined(MTK_USE_HW_APM)
+-	gsRGXTimingInfo.bEnableRDPowIsland = true;
++	gsRGXTimingInfo.bEnableRDPowIsland = IMG_TRUE;
+ #else
+-	gsRGXTimingInfo.bEnableRDPowIsland = false;
++	gsRGXTimingInfo.bEnableRDPowIsland = IMG_FALSE;
+ #endif
+ 
+ 	/* Setup RGX specific data */
+@@ -195,21 +195,14 @@
+ #if defined(MTK_CONFIG_OF) && defined(CONFIG_OF)
+ 	/* MTK: using device tree */
+ 	{
+-		struct resource *irq_res;
++		int irq;
+ 		struct resource *reg_res;
+ 
+ 		gpsPVRCfgDev = to_platform_device((struct device *)pvOSDevice);
+-		irq_res = platform_get_resource(gpsPVRCfgDev, IORESOURCE_IRQ, 0);
+-
+-		if (irq_res) {
+-			gsDevices[0].ui32IRQ = irq_res->start;
+-			g32SysIrq = irq_res->start;
+-
+-			PVR_LOG(("irq_res = 0x%x", (int)irq_res->start));
+-		} else {
+-			PVR_DPF((PVR_DBG_ERROR, "irq_res = NULL!"));
++		irq = platform_get_irq(gpsPVRCfgDev, 0);
++		if (irq < 0)
+ 			return PVRSRV_ERROR_INIT_FAILURE;
+-		}
++		g32SysIrq = gsDevices[0].ui32IRQ = irq;
+ 
+ 		reg_res = platform_get_resource(gpsPVRCfgDev, IORESOURCE_MEM, 0);
+ 
+@@ -256,9 +249,12 @@
+ #endif
+ 
+ 	gsDevices[0].pvOSDevice = pvOSDevice;
++	if (MTKRGXDeviceInit(gsDevices)) {
++		gsDevices[0].pvOSDevice = NULL;
++		return PVRSRV_ERROR_INIT_FAILURE;
++	}
++	gsRGXTimingInfo.ui32CoreClockSpeed = mtk_mfg_core_rate();
+ 	*ppsDevConfig = &gsDevices[0];
+-
+-	MTKRGXDeviceInit(gsDevices);
+ 	return err;
+ }
+ 
+--- a/drivers/gpu/x08/sysconfig.h
++++ b/drivers/gpu/x08/sysconfig.h
+@@ -58,7 +58,7 @@
+ #define SYS_RGX_ACTIVE_POWER_LATENCY_MS (30)
+ #elif defined(CONFIG_MACH_MT8167)
+ /* pedro #define RGX_HW_CORE_CLOCK_SPEED			(500000000) */
+-#define RGX_HW_CORE_CLOCK_SPEED			(598000000)
++#define RGX_HW_CORE_CLOCK_SPEED			(400000000)
+ #define SYS_RGX_ACTIVE_POWER_LATENCY_MS (50)
+ #elif defined(CONFIG_MACH_MT6739)
+ #define RGX_HW_CORE_CLOCK_SPEED			(481000000)
+--- a/drivers/gpu/x08/sysinfo.h
++++ b/drivers/gpu/x08/sysinfo.h
+@@ -61,7 +61,7 @@
+ 
+ #define SYS_PHYS_HEAP_COUNT		1
+ 
+-#define CONFIG_MACH_MT8167
++#define CONFIG_MACH_MT8167  1
+ #define MTK_CONFIG_OF
+ 
+ #if defined(CONFIG_MACH_MT8173)
+--- a/drivers/gpu/x08/system/dma_support.c
++++ b/drivers/gpu/x08/system/dma_support.c
+@@ -143,7 +143,7 @@
+ #if !defined(CONFIG_64BIT) || defined(PVRSRV_FORCE_SLOWER_VMAP_ON_64BIT_BUILDS)
+ 	pvVirtAddr = vmap(pagearray, ui32PgCount, VM_READ | VM_WRITE, prot);
+ #else
+-	pvVirtAddr = vm_map_ram(pagearray, ui32PgCount, -1, prot);
++	pvVirtAddr = vmap(pagearray, ui32PgCount, VM_MAP, prot);
+ #endif
+ 
+ 	/* Clean-up tmp buffers */
+@@ -160,7 +160,7 @@
+ #if !defined(CONFIG_64BIT) || defined(PVRSRV_FORCE_SLOWER_VMAP_ON_64BIT_BUILDS)
+ 	vunmap(pvVirtAddr);
+ #else
+-	vm_unmap_ram(pvVirtAddr, ui64Size >> OSGetPageShift());
++	vunmap(pvVirtAddr);
+ #endif
+ }
+ 
+--- a/drivers/gpu/x08/pmr.h
++++ b/drivers/gpu/x08/pmr.h
+@@ -516,6 +516,9 @@
+  */
+ extern PVRSRV_ERROR
+ PMRUnrefUnlockPMR(PMR *psPMR);
++
++struct dma_resv;
++struct dma_resv *PMR_Reservation(PMR *pmr);
+ 
+ extern PPVRSRV_DEVICE_NODE
+ PMR_DeviceNode(const PMR *psPMR);
+--- a/drivers/gpu/x08/pmr.c
++++ b/drivers/gpu/x08/pmr.c
+@@ -66,6 +66,8 @@
+ #include "pdump_physmem.h"
+ #include "pmr_impl.h"
+ #include "pmr_os.h"
++#include <linux/dma-resv.h>
++#include "physmem_dmabuf.h"
+ #include "pvrsrv.h"
+ 
+ #include "allocmem.h"
+@@ -133,6 +135,7 @@
+  */
+ struct _PMR_
+ {
++	struct dma_resv native_resv;
+ 	/* This object is strictly refcounted.  References include:
+        - mapping
+        - live handles (to this object)
+@@ -367,6 +370,8 @@
+ 		OSFreeMem(psPMR);
+ 		return eError;
+ 	}
++
++	dma_resv_init(&psPMR->native_resv);
+ 
+ 	/* Setup the mapping table */
+ 	psMappingTable->uiChunkSize = uiChunkSize;
+@@ -535,6 +540,7 @@
+ #endif /* if defined(PVRSRV_ENABLE_GPU_MEMORY_INFO) */
+ 		psCtx = psPMR->psContext;
+ 
++		dma_resv_fini(&psPMR->native_resv);
+ 		OSLockDestroy(psPMR->hLock);
+ 
+ 		/* Release PMR factory lock acquired if any */
+@@ -1714,6 +1720,17 @@
+ 	PMRUnrefPMR(psPMR);
+ 
+ 	return PVRSRV_OK;
++}
++
++/* A self-import returns the original PMR, without a dma_buf_attachment.
++ * All exports must share its fences even after any one fd is closed.
++ * Foreign allocations keep the reservation owned by their exporter.
++ */
++struct dma_resv *PMR_Reservation(PMR *pmr)
++{
++	struct dma_buf *imported = PhysmemGetDmaBuf(pmr);
++
++	return imported ? imported->resv : &pmr->native_resv;
+ }
+ 
+ PVRSRV_DEVICE_NODE *
