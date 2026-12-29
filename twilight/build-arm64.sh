@@ -22,6 +22,10 @@ export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-$Z/zig-global}
 export ZIG_LOCAL_CACHE_DIR=${ZIG_LOCAL_CACHE_DIR:-$Z/zig-local}
 test -x /opt/homebrew/opt/llvm/bin/clang
 cd "$src"
+if [ ! -f service/music.py ] || [ ! -f service/conversation.py ] || [ ! -f service/camera.py ]; then
+  echo 'The R8 overlay requires a full assembly. Run workspace.py assemble --apps all.' >&2
+  exit 2
+fi
 if [ -z "${FFMPEG:-}" ]; then
   FFMPEG="$Z/ffmpeg-7.1.3"
   if [ ! -f "$FFMPEG/libavcodec/libavcodec.a" ]; then
@@ -69,7 +73,7 @@ exec /opt/homebrew/opt/llvm/bin/clang --target=aarch64-unknown-linux-gnu -nostdl
 LINK
 chmod +x "$Z/linker.sh"
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$Z/linker.sh"
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--sysroot=$sysroot -Lnative=$Z/lib"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--sysroot=$sysroot -Lnative=$Z/lib --remap-path-prefix=$HOME=/home/build --remap-path-prefix=$Z=/tmp/build --remap-path-prefix=$src=/src"
 export CC_aarch64_unknown_linux_gnu=/opt/homebrew/opt/llvm/bin/clang
 export AR_aarch64_unknown_linux_gnu=/opt/homebrew/opt/llvm/bin/llvm-ar
 export CFLAGS_aarch64_unknown_linux_gnu="--sysroot=$Z/debroot/ --target=$target"

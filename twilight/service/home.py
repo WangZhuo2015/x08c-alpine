@@ -159,7 +159,8 @@ def set_timer(action):
 
 
 class Home:
-    def __init__(self, music_status, platform=None):
+    def __init__(self, music_status, platform=None, enabled=('muse','music','camera')):
+        self.enabled = frozenset(enabled)
         if platform is None and volume is None:
             raise RuntimeError("A desktop adapter is required")
         self._platform = platform
@@ -211,14 +212,14 @@ class Home:
             prefs = _preferences()
             return {
                 'timer': timer_value(),
-                'desktop': 'muse' if prefs.get('desktop')=='muse' else 'twilight',
+                'desktop': 'muse' if 'muse' in self.enabled and prefs.get('desktop')=='muse' else 'twilight',
                 'night': prefs.get('night') is True,
                 'twelve': prefs.get('twelve') is True,
                 **(self._platform.status() if self._platform else {
                     'wifi': _wifi(),
-                    'paired': _present(ROOT / 'muse/state/pairing.json'),
-                    'camera': _present(ROOT / 'camera/pair.json') or _watching(),
-                    'direct': _present(MIOT_SESSION),
+                    'paired': 'muse' in self.enabled and _present(ROOT / 'muse/state/pairing.json'),
+                    'camera': 'camera' in self.enabled and (_present(ROOT / 'camera/pair.json') or _watching()),
+                    'direct': 'camera' in self.enabled and _present(MIOT_SESSION),
                     'volume': _level(),
                 }),
                 'music': music,

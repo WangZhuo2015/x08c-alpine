@@ -49,6 +49,6 @@ volume.c 校验 p20–p24 每一段的分区名、起点和长度，再映射至
 
 ## 板载 Wi-Fi
 
-使用同一份用户空间包里的 /etc/inittab、/x08/wlan/launch、wmt.py 和 firmware.sha256。BusyBox init 以 once 启动无线服务。需要 Python 3、wpa_supplicant、wpa_cli、udhcpc、regulatory.db 及签名。原厂固件放在 /lib/firmware，按 firmware.sha256 验证。另外仅从对应音响的原厂 userdata 备份读取 /vendor/nvram/APCFG/APRDEB/WIFI，安装为 /lib/firmware/mediatek/x08c-wifi.bin，属主 root，权限 0600。本台为 514 字节。勿分发校准数据或 /x08/wlan/network.conf。
+使用同一份用户空间包里的 /etc/inittab、/x08/wlan/launch、wmt.py 和 firmware.sha256。BusyBox init 以 once 启动无线服务。需要 Python 3、wpa_supplicant、wpa_cli、udhcpc、regulatory.db 及签名。原厂固件放在 /lib/firmware，按 firmware.sha256 验证。另外仅从对应音响的原厂 userdata 备份读取 /vendor/nvram/APCFG/APRDEB/WIFI，安装为 /lib/firmware/mediatek/x08c-wifi.bin，属主 root，权限 0600。勿分发校准数据或 /x08/wlan/network.conf。
 
 启动后检查 /run/x08-radio/boot.log 和 /run/x08-radio/wmt.log。运行 wpa_cli -i wlan0 ping 应返回 PONG。配网使用音响上的 Muse → Wi-Fi 设置。重启后不需要在 USB 控制台手动再次初始化 WMT。

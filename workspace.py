@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compose an isolated source tree. Only the board build includes device adapters."""
+"""Build from tracked sources only. The Mac frontend never includes board adapters."""
 import argparse
 import os
 from pathlib import Path
@@ -9,100 +9,142 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-APPS = ('twilight-muse', 'twilight-apple-music', 'twilight-xiaomi-camera')
+sys.path.insert(0, str(ROOT))
+from twilight.mac.registry import APPS
 
 
-def overlay(source, dest):
-    # Never copy an ignored profile, generated output or an untracked local
-    # export into Tauri's embedded frontend. Use working copies of tracked files.
-    root = next(parent for parent in (source, *source.parents) if (parent/'.git').exists())
-    files = subprocess.check_output(['git','ls-files','-z'],cwd=root).decode().split('\0')
-    allowed = {root / name for name in files if name}
-    copy_tree(source, dest, allowed)
-
-
-def copy_tree(source, dest, allowed):
-    for item in sorted(source.iterdir()):
-        if item.name in {'.git', '.gitignore', '.DS_Store', '__pycache__', 'target', 'gen', 'out', '.venv'}:
+def selected(value):
+    if value == 'none':
+        return ()
+    keys = tuple(APPS) if value in ('all', 'auto') else tuple(value.split(','))
+    if len(set(keys)) != len(keys) or set(keys) - APPS.keys():
+        raise ValueError('Choose comma-separated muse,music,camera or none')
+    result = []
+    for key in keys:
+        repo = ROOT.parent / APPS[key][0]
+        if value == 'auto' and not repo.exists():
             continue
-        if item not in allowed and not any(p.is_relative_to(item) for p in allowed):
+        if repo.is_symlink() or not (repo / '.git').exists():
+            raise ValueError('Missing checkout for ' + key)
+        result.append(key)
+    return tuple(result)
+
+
+def tracked(repo):
+    files = subprocess.check_output(['git', 'ls-files', '-z'], cwd=repo)
+    return [Path(os.fsdecode(name)) for name in files.split(b'\0') if name]
+
+
+def copy_source(repo, name, out):
+    source = repo / name
+    if source == ROOT/'twilight/web/dusk.jpg':
+        if source.resolve() != ROOT/'tauri-probe/dist/dusk.jpg':
+            raise ValueError('Unexpected wallpaper link')
+    elif source.resolve() != source or not source.is_file():
+        raise ValueError('Only regular tracked files can be packaged')
+    if out.exists():
+        raise ValueError('Conflicting module output: ' + out.name)
+    out.parent.mkdir(exist_ok=True, parents=True)
+    shutil.copy(source, out)
+
+
+def compose(dest, board, routes=None):
+    routes = selected('auto') if routes is None else routes
+    for name in tracked(ROOT):
+        if name.name in ('.gitignore', '.gitattributes'):
             continue
-        out = dest / item.name
-        if item.is_symlink():
-            if item != ROOT / 'twilight/web/dusk.jpg' or item.resolve() != ROOT/'tauri-probe/dist/dusk.jpg':
-                raise ValueError(f'unexpected symlink: {item}')
-            shutil.copyfile(item, out)
-        elif item.is_dir():
-            out.mkdir(exist_ok=True)
-            copy_tree(item, out, allowed)
-        elif out.exists():
-            if item.name != 'package.json' or item.read_bytes() != out.read_bytes():
-                raise ValueError(f'conflicting sources: {item} and {out}')
-        else:
-            shutil.copy(item, out)
+        if not board and not (name.parts[:2] in (('twilight','web'), ('twilight','src-tauri'),
+                                                ('twilight','tests'), ('twilight','mac')) or
+                              str(name) in ('twilight/service/home.py','apps/twilight_ui.py')):
+            continue
+        copy_source(ROOT, name, dest/name)
+    for route in routes:
+        repo = ROOT.parent / APPS[route][0]
+        for name in tracked(repo):
+            if name.parts[:2] == ('adapters','x08c'):
+                if not board:
+                    continue
+                rel = name.relative_to('adapters/x08c')
+                if rel.parts[0] not in ('apps','twilight') or rel.parts[1] in ('src-tauri','web','mac'):
+                    raise ValueError('Unexpected device adapter layout')
+            elif str(name) == 'LICENSE' and board:
+                rel = Path('licenses') / (repo.name + '.txt')
+            elif name.parts[0] == 'apps' or name.parts[:2] in (('twilight','tests'),('twilight','service')):
+                rel = name
+            elif name.parts[:3] == ('twilight','web',route) or str(name) == f'twilight/mac/local_{route}.py':
+                rel = name
+            else:
+                continue
+            copy_source(repo, name, dest/rel)
+        for required in (f'web/{route}/index.js', f'web/{route}/style.css', f'mac/local_{route}.py'):
+            if not (dest/'twilight'/required).is_file():
+                raise ValueError('Incomplete module: '+route)
+    web = dest/'twilight/web'
+    # Only explicitly supported frontend formats enter the Tauri executable.
+    for item in web.rglob('*'):
+        if item.is_file() and item.suffix not in ('.js','.css','.svg') and item.relative_to(web).as_posix() not in (
+                'index.html','package.json','dusk.jpg','music/icons-license.txt'):
+            raise ValueError('Unexpected frontend resource')
+    index = web/'index.html'
+    index.write_text(''.join(line for line in index.read_text().splitlines(True)
+                             if not any(f'href="{key}/' in line for key in APPS.keys()-set(routes))))
 
 
-def compose(dest, board):
-    if board:
-        overlay(ROOT, dest)
-    else:
-        twilight = dest / 'twilight'
-        for part in ('web', 'src-tauri', 'tests', 'mac'):
-            (twilight / part).mkdir(parents=True)
-            overlay(ROOT / 'twilight' / part, twilight / part)
-        (twilight / 'service').mkdir()
-        (dest / 'apps').mkdir()
-        shutil.copy(ROOT / 'apps/twilight_ui.py', dest / 'apps')
-        shutil.copy(ROOT / 'twilight/service/home.py', twilight / 'service')
-    for name in APPS:
-        repo = ROOT.parent / name
-        if not repo.is_dir():
-            raise SystemExit(f'Missing sibling checkout: {repo}')
-        for section in ('twilight', 'apps'):
-            if (repo / section).is_dir():
-                (dest / section).mkdir(exist_ok=True)
-                overlay(repo / section, dest / section)
-        if board:
-            overlay(repo / 'adapters/x08c', dest)
-            (dest/'licenses').mkdir(exist_ok=True)
-            shutil.copyfile(repo/'LICENSE',dest/'licenses'/(name+'.txt'))
+def test_sources(dest, routes):
+    tw = dest/'twilight'
+    tests = tw/'tests'
+    subprocess.run([sys.executable,'-B',tests/'composition.py',*routes],check=True,cwd=dest)
+    subprocess.run(['node', '--test', *sorted(tests.glob('*.test.mjs'))], check=True)
+    suites = ['home_service','keyboard_service','runtime']
+    if 'muse' in routes:
+        suites += ['muse_service','xfyun_test']
+    if 'camera' in routes:
+        suites += ['camera_service','preview_service']
+    if 'music' in routes:
+        suites += ['music_service','catalog_service']
+    for name in suites:
+        print(name,flush=True)
+        subprocess.run([sys.executable,'-B',tests/(name+'.py')],check=True,cwd=dest)
+    if 'camera' in routes:
+        for case in ('viewport_test','highres_test','output_test'):
+            subprocess.run(['cc','-O2','-pthread',tests/(case+'.c'),'-o',dest/case],check=True)
+            subprocess.run([dest/case], check=True)
+    lib = dest/'scan.dylib'
+    subprocess.run(['cc','-O2','-dynamiclib',tw/'graphics/scan.c','-o',lib],check=True)
+    subprocess.run([sys.executable,'-B',tests/'panel_test.py',lib],check=True)
 
 
 def main():
     cli = argparse.ArgumentParser()
-    cli.add_argument('command', choices=['mac', 'check', 'test', 'assemble'])
-    cli.add_argument('--page', choices=['home', 'muse', 'music', 'camera','wifi'], default='home')
-    cli.add_argument('--output', type=Path)
-    cli.add_argument('--history', type=Path)
-    cli.add_argument('--library', type=Path)
-    cli.add_argument('--cameras', type=Path)
+    cli.add_argument('command', choices=['mac','check','test','assemble'])
+    cli.add_argument('--apps',default='auto',help='auto, all, none or a comma-separated module list')
+    cli.add_argument('--page',choices=['home','wifi',*APPS],default='home')
+    cli.add_argument('--output',type=Path)
+    for _, flag, _ in APPS.values():
+        cli.add_argument('--'+flag,type=Path)
     args = cli.parse_args()
-    if args.command != 'mac' and (args.history or args.cameras or args.library or args.page != 'home'):
-        cli.error('only mac accepts input files or a start page')
+    try:
+        routes = selected(args.apps)
+    except ValueError as error:
+        cli.error(str(error))
+    inputs = {route for route, (_,flag,_) in APPS.items() if getattr(args,flag)}
+    if args.command != 'mac' and (inputs or args.page != 'home'):
+        cli.error('Only mac accepts input files or a start page')
+    if inputs-set(routes) or args.page not in ('home','wifi',*routes):
+        cli.error('The requested app is not in this build')
     if args.command == 'assemble':
-        if not args.output or any(args.output.resolve().is_relative_to(p) for p in [ROOT, *(ROOT.parent/a for a in APPS)]):
-            cli.error('specify a new --output folder outside this checkout')
+        repos = [ROOT, *(ROOT.parent/name for name,_,_ in APPS.values())]
+        if not args.output or any(args.output.resolve().is_relative_to(p) for p in repos):
+            cli.error('Specify a new --output folder outside the checkouts')
         args.output.mkdir()
-        compose(args.output, True)
+        compose(args.output, True, routes)
         return
     with tempfile.TemporaryDirectory(prefix='twilight-') as tmp:
         dest = Path(tmp)
-        test = args.command == 'test'
-        compose(dest, test)
+        compose(dest, args.command == 'test', routes)
+        if args.command == 'test':
+            return test_sources(dest, routes)
         tw = dest / 'twilight'
-        if test:
-            subprocess.run(['node','--test',*sorted((tw/'tests').glob('*.test.mjs'))],check=True)
-            for name in ('home_service','keyboard_service','muse_service','xfyun_test','camera_service',
-                         'preview_service','music_service','catalog_service','runtime'):
-                print(name,flush=True)
-                subprocess.run([sys.executable,'-B',tw/'tests'/(name+'.py')],check=True,cwd=dest)
-            for case in ('viewport_test','highres_test','output_test'):
-                subprocess.run(['cc','-O2','-pthread',tw/'tests'/(case+'.c'),'-o',dest/case],check=True)
-                subprocess.run([dest/case],check=True)
-            lib = dest/'scan.dylib'
-            subprocess.run(['cc','-O2','-dynamiclib',tw/'graphics/scan.c','-o',lib],check=True)
-            subprocess.run([sys.executable,'-B',tw/'tests/panel_test.py',lib],check=True)
-            return
         sys.path.insert(0, str(tw/'mac'))
         from desktop import launch
         target = Path(os.environ.get('CARGO_TARGET_DIR',ROOT/'twilight/src-tauri/target')).resolve()

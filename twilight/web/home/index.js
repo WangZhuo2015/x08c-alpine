@@ -111,6 +111,13 @@ export function mount(root, host, params = {}) {
   home.append(template.content.cloneNode(true))
   const get = selector => home.querySelector(selector)
   const button = action => get(`[data-action="${action}"]`)
+  const supports = host.supports ?? (()=>true)
+  const nav = get('nav')
+  for (const link of nav.children) link.hidden = !supports(link.dataset.action)
+  const count = nav.querySelectorAll('button:not([hidden])').length
+  nav.hidden = !count
+  if (count) nav.style.gridTemplateColumns = 'repeat('+count+', minmax(0,1fr))'
+  button('ask').hidden = get('.h-desktops').hidden = !supports('muse')
   const clock = button('dial')
   const numerals = clock.querySelectorAll('path')
   const [date, weekday, period] = clock.querySelectorAll('.h-date span')
@@ -199,7 +206,7 @@ export function mount(root, host, params = {}) {
   const portrait = button('portrait')
   let attached=false, ticket=0, failedTicket=0
   function desktop() {
-    const style=state?.desktop==='muse'?'muse':'twilight'
+    const style=supports('muse') && state?.desktop==='muse'?'muse':'twilight'
     if (!veil.inert && (view!=='home' || style!=='muse' || !state?.paired)) confirmVoice(false)
     if (home.dataset.desktop!==style) home.dataset.desktop=style
     const visible=style==='muse' && view==='home'
@@ -298,7 +305,7 @@ export function mount(root, host, params = {}) {
       put(get('nav [data-action="music"] .h-detail'),'本地资料库')
       put(get('[data-action="ask"] span'),'打开 Muse')
     }
-    renderPlayer(data.music)
+    renderPlayer(supports('music') ? data.music : null)
     tick()
   }
 
@@ -407,6 +414,7 @@ export function mount(root, host, params = {}) {
         return
       case 'portrait': return host.go('muse',{phone:!!state?.paired})
       case 'ask':
+        if (host.local) return host.go('muse',{history:true})
         if (state?.desktop!=='muse' || !state?.paired) return host.go('muse',{})
         confirmVoice(true)
         return

@@ -1,10 +1,3 @@
-import {homeCases as home} from './home.cases.mjs'
-import {cameraCases as camera} from './camera.cases.mjs'
-import {keyboardCases as keyboard} from './keyboard.cases.mjs'
-import {museCases as muse} from './muse.cases.mjs'
-import {musicCases as music} from './music.cases.mjs'
-import {xfyunCases as xfyun} from './xfyun.cases.mjs'
-const tests = {home,camera,keyboard,muse,music,xfyun}
 const root = document.getElementById('scene')
 const log=[]
 let count=0
@@ -13,11 +6,13 @@ async function result(data){
     await window.__TAURI__.core.invoke('rpc',{op:'shell.present',args:data})
   else log.push(data)
 }
-for (const name of Object.keys(tests)) {
+const available = window.__TWILIGHT_CASES__ ?? ['home','camera','keyboard','muse','music','xfyun']
+for (const name of available) {
   try {
+    const module=await import('./'+name+'.cases.mjs')
     root.dataset.page=name==='xfyun'?'muse':name
     let screens=0
-    await tests[name](root,()=>screens++)
+    await module[name+'Cases'](root,()=>screens++)
     count++
     await result({page:'pass',name,screens})
   } catch(error){

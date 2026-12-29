@@ -17,13 +17,20 @@ if __name__=='__main__':
 
 from home import Home
 import volume_control
-from music import Music
 from keyboard import Keyboard
-from portrait import Portrait
 from panel import Display
 from window import Runtime, prepare_x11
 
-ROUTES=frozenset(('home','camera','music','muse','wifi'))
+# Only apps included in this release can open a page. Presence of an old
+# SDK, account or fallback app in /x08/apps must never enable a route.
+MODULES = {
+    'camera': ('camera','preview'),
+    'music': ('music',),
+    'muse': ('conversation','requests_muse','portrait','transcript','voice'),
+}
+ENABLED = tuple(route for route, files in MODULES.items()
+                if all((HERE/(name+'.py')).is_file() for name in files))
+ROUTES = frozenset(('home', 'wifi', *ENABLED))
 TAKEOVER=('camera.play','camera.bind')
 
 
@@ -48,13 +55,20 @@ class Backend:
         self.inbox=threading.Thread(target=self.receive,daemon=True,name='twilight-input')
         self.updates=threading.Thread(target=self.poll,daemon=True,name='twilight-events')
         self.timestamps={}
-        self.portrait=Portrait(self.wake)
+        self.portrait = None
+        if 'muse' in ENABLED:
+            from portrait import Portrait
+            self.portrait = Portrait(self.wake)
         self.reader_ready=False
         self.camera_ready=False
         self.home_ticket=0
-        self.music=Music(lambda:self.external('music'),levels=volume_control,
-                         handoff=Path('/run/x08-music-page') if __name__=='__main__' else None)
-        self.home=Home(lambda:self.music.call('music.status',{}))
+        self.music = None
+        if 'music' in ENABLED:
+            from music import Music
+            self.music = Music(lambda:self.external('music'),levels=volume_control,
+                               handoff=Path('/run/x08-music-page') if __name__=='__main__' else None)
+        self.home=Home(lambda:self.music.call('music.status',{}) if self.music else None,
+                       enabled=ENABLED)
         self.keyboard=Keyboard()
         self.camera=self.muse=None
         self.recent_cameras=None
@@ -85,7 +99,8 @@ class Backend:
         for thread in (self.inbox,self.updates):
             if thread.is_alive():
                 thread.join(.45)
-        self.portrait.discard()
+        if self.portrait:
+            self.portrait.discard()
         self.wake_read.close()
         self.wake_write.close()
 
@@ -157,7 +172,7 @@ class Backend:
         with self.navigation:
             if self.handoff.is_set() or self.exiting.is_set() or (self.video and self.video.active.is_set()):
                 raise ValueError('请先退出当前应用')
-            if self.page=='home':
+            if self.page=='home' and self.portrait:
                 self.portrait.detach()
             self.page=''
             if self.muse and not self.muse.background and not self.muse.leave():
@@ -178,7 +193,7 @@ class Backend:
                         self.muse.voice=None
                 else:
                     self.muse=Conversation(self.emit,self.portrait)
-            elif page!='home':
+            elif page!='home' and self.portrait:
                 self.portrait.discard()
             if page=='camera':
                 from camera import Camera
@@ -209,7 +224,7 @@ class Backend:
 
     def dispatch(self, op, args):
         if op=='shell.ready':
-            return dict(page=self.initial)
+            return dict(page=self.initial if self.initial in ROUTES else 'home', apps=ENABLED)
         if op=='shell.page':
             return self.navigate(args.get('page'))
         if op=='shell.present':
@@ -221,6 +236,8 @@ class Backend:
             self.wake()
             return
         if op=='home.portrait':
+            if not self.portrait:
+                return False
             if (args.keys()!={'show','ticket'} or type(args['show']) is not bool or
                     type(args['ticket']) is not int or not 0<args['ticket']<2**53):
                 raise ValueError('桌面形象参数无效')
@@ -242,7 +259,7 @@ class Backend:
                 self.portrait.phase('idle')
                 return self.portrait.attach(config,owner,'voice',self.home_ticket)
         prefix=op.partition('.')[0]
-        if (prefix=='ime' and self.page in ('wifi','muse','music')) or op=='ime.close':
+        if (prefix=='ime' and self.page in ('wifi',*ENABLED)) or op=='ime.close':
             return self.keyboard.call(op,args)
         global_control=(self.page=='home' and op=='music.control' and
                         args.get('action') in ('previous','toggle','next'))
@@ -255,7 +272,7 @@ class Backend:
         if op in TAKEOVER and not (op=='camera.play' and self.video):
             with self.external(prefix):
                 return service.call(op,args)
-        if op in ('muse.record','muse.speak','muse.wake','muse.call'):
+        if self.music and op in ('muse.record','muse.speak','muse.wake','muse.call'):
             music=self.music.call('music.status',{})
             if music.get('status')=='Playing':
                 state=self.music.call('music.control',dict(action='toggle'))
@@ -271,7 +288,7 @@ class Backend:
                 import muse
                 from conversation import prepare_reader
                 prepare_reader()
-        if not self.camera_ready and self.page=='home' and not self.exiting.is_set():
+        if 'camera' in ENABLED and not self.camera_ready and self.page=='home' and not self.exiting.is_set():
             self.camera_ready=True
             with contextlib.suppress(Exception):
                 import camera, miot_local
@@ -304,7 +321,7 @@ class Backend:
                 last_level=level
                 media=None
                 if changed or current>=next_media:
-                    media=self.music.poll()
+                    media=self.music.poll() if self.music else None
                     next_media=current+(.44 if page in ('home','music') else 2.1)
                     if media and self.page=='music':
                         self.emit('music.status',media)
@@ -322,7 +339,7 @@ class Backend:
                         self.portrait.prepare(config)
                         if self.page not in ('home','muse') or self.exiting.is_set():
                             self.portrait.discard()
-                    elif self.page=='home':
+                    elif self.page=='home' and self.portrait:
                         self.portrait.discard()
                     if self.visible.is_set() and self.page=='home' and not self.exiting.is_set():
                         self.warm_local(data['paired'])

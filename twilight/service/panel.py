@@ -10,7 +10,6 @@ import stat
 import struct
 import time
 
-import portrait
 from window import WIDTH as W, HEIGHT as H, UID, RELEASE
 
 # A 60 Hz panel needs one fresh surface per tick. Allow a little scheduling
@@ -171,9 +170,10 @@ class Display:
             if not panel_layers.verified(0,panel_layers.MAIN,'a8b8g8r8'):
                 raise ValueError('unsupported panel')
             self.lock=stack.enter_context(open('/run/x08-display','a+b'))
-            import preview
-            if panel_layers.available() and os.access(preview.PRESENTER,os.X_OK):
-                backend.video=preview.Live(self.lock,backend.emit,backend.wake)
+            if (RELEASE/'service/camera.py').is_file() and (RELEASE/'service/preview.py').is_file():
+                import preview
+                if panel_layers.available() and os.access(preview.PRESENTER,os.X_OK):
+                    backend.video=preview.Live(self.lock,backend.emit,backend.wake)
             with open('/dev/fb0','r+b',buffering=0) as fb:
                 front=stack.enter_context(mmap.mmap(fb.fileno(),SIZE,access=mmap.ACCESS_WRITE))
             self.touch=Touch(int(Path('/x08/touch-map').read_text()))
@@ -256,6 +256,8 @@ class Display:
             self.plane=None
 
     def avatar(self, now):
+        if self.backend.portrait is None:
+            return
         window,motion=self.backend.portrait.state()
         if window!=self.failed:
             self.failed=None
@@ -265,7 +267,7 @@ class Display:
             return
         try:
             if not self.decoded:
-                import muse_avatar as av
+                import muse_avatar as av, portrait
                 warm=self.backend.portrait.claim()
                 try:
                     self.decoded=portrait.Decoder(window,warm)

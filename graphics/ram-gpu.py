@@ -1,9 +1,9 @@
 """Build and boot-test a private GE8300 RAM probe. No flashing or device I/O."""
 from pathlib import Path
-import gzip,hashlib,os,runpy,stat,struct,subprocess as sp,sys,tempfile,zlib
+import gzip,hashlib,os,runpy,secrets,stat,struct,subprocess as sp,sys,tempfile,zlib
 
 G=Path(__file__).resolve().parent
-TAG='8167000000730004'
+TAG=secrets.token_hex(8)
 LOAD=0x40080000
 INIT=0x41000000
 RAM='f6dbcf20f5637f36fc39bbcb0156269dab4053077cd59f85f7858f96cc73ea43'
@@ -145,7 +145,7 @@ def build(source,folder,launcher,renderer,dest):
     result=(bytes(header)+part+bytes(-len(part)%2048)+legacy).ljust(len(raw),b'\0')
     assert len(result)==len(raw) and zlib.decompress(result[2048:],31)==payload
     with dest.open('xb') as out:out.write(result)
-    print('RAM ONLY',TAG,'payload',len(part),'initramfs',len(rd),'sha256',sha(result))
+    print('RAM ONLY','payload',len(part),'initramfs',len(rd),'sha256',sha(result))
 
 if __name__=='__main__':
     if not __debug__:raise SystemExit('image checks require assertions')

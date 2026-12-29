@@ -60,7 +60,7 @@ async function edit(options) {
   }
 }
 async function go(page, params = {}) {
-  if (!Object.hasOwn(routes, page)) return
+  if (!Object.hasOwn(routes, page) || !supports(page)) return
   const ticket = ++version
   try {
     const module = await routes[page]()
@@ -92,7 +92,9 @@ async function go(page, params = {}) {
   }
 }
 let local = false
-const host = Object.freeze({ get local(){ return local }, call, go, on, toast, edit, abortEdit: () => controller?.abort() })
+let apps = ['muse','music','camera']
+const supports = name => name==='home' || name==='wifi' || apps.includes(name)
+const host = Object.freeze({ supports, get local(){ return local }, call, go, on, toast, edit, abortEdit: () => controller?.abort() })
 // The last single pixel is reserved by the evdev bridge for a lost input
 // sequence. Pointer-capturing controls may still be the target of a click.
 document.addEventListener('click', e => {
@@ -112,11 +114,12 @@ async function launch() {
   await event.listen('x08-event', ({payload}) => deliver(payload))
   const start = await call('shell.ready')
   local = start?.local === true
-  await go(start?.page || 'home',start?.params || {})
+  if (Array.isArray(start?.apps)) apps = apps.filter(name=>start.apps.includes(name))
+  await go(supports(start?.page) ? start.page : 'home',start?.params || {})
   // Resolve local ES modules once the clock has appeared. No app is mounted
   // or entitled to make SDK calls until its own route is selected.
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    for (const name of ['muse','camera','music','wifi']) routes[name]().catch(() => {})
+    for (const name of [...apps,'wifi']) routes[name]().catch(() => {})
   }))
   setInterval(() => {
     if (current) call('shell.present',{page:current}).catch(() => {})

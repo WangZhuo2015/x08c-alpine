@@ -13,7 +13,13 @@ async function verifyDesktop() {
   const old=await call('home.status')
   await call('home.prefs',{night:!old.night,twelve:old.twelve})
   for (const [name,selector] of Object.entries({muse:'.mu-setup h1',camera:'.cam-primary',music:'.tw-music',wifi:'.kb-wifi'})) {
-    scene.querySelector('[data-action='+name+']').click()
+    const link=scene.querySelector('[data-action='+name+']')
+    if (!supports(name)) {
+      if (!link.hidden || link.offsetWidth || (name==='muse' && scene.querySelector('[data-action=ask]').offsetWidth)) throw new Error('unexpected launcher '+name)
+      continue
+    }
+    if (!link.offsetWidth) throw new Error('missing launcher '+name)
+    link.click()
     await waitFor(selector)
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
     await waitFor('.tw-home [data-action=night]:enabled')
